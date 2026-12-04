@@ -1,0 +1,326 @@
+# AGENTS.md — n-terminal-tauri
+
+> This is the Tauri 2 port of n-terminal (upstream: https://github.com/atchari/n-terminal, Electron), kept as a separate repository since 2026-12-04. It has its own app id (`dev.nterminal.tauri`) and config folder (`%APPDATA%\n-terminal-tauri`).
+
+A Windows terminal app built for working with Claude Code. It must render **Thai correctly** (vowels above/below the line and tone marks must not disappear or shift), and it organizes tabs by project folder, with colors.
+
+> Owner: Noom (Thai-speaking). Reply to the user in Thai, but write code, comments, and commit messages in English.
+
+---
+
+## 1. Goals
+
+1. Thai renders correctly in Claude Code (`claude`), at least as well as Windows Terminal.
+2. Tabs and projects can be colored; tabs can be renamed.
+3. Tabs are grouped by project folder in a left-hand sidebar.
+4. Projects, their terminals, and colors persist across restarts.
+6. Each project has a Source Control section (git): branch, ahead/behind, staged/unstaged changes, stage/unstage, commit, fetch/pull/push, and a side-by-side diff per file. (Owner decision, 2026-12-04.)
+5. Each project can show its working tree in the sidebar, and files open in the tab bar next to the terminals for quick edits (e.g. `.env`). Open files follow changes made on disk (e.g. by Claude) live. (Owner decision, 2026-12-03.)
+
+## Non-goals (for now)
+
+- No SSH client, split panes, plugin system, or theme marketplace
+- No macOS/Linux support (Windows 10/11 only, but don't write code that blocks porting later)
+- No AI features inside the terminal
+- The file editor is for quick edits only: no IntelliSense/LSP or multi-root search
+- Git is the everyday loop only (status, stage, commit, fetch/pull/push, diff): no branch management, history, stash, merge-conflict editor, or discard
+
+---
+
+## 2. Tech Stack
+
+| Layer | Choice | Note |
+|---|---|---|
+| Shell | Tauri 2 (Rust backend, WebView2) | Ported from Electron (2026-12-04). The Electron build is the upstream repo |
+| Build | Vite + TypeScript (strict) for the renderer; Cargo for `src-tauri/` | |
+| UI | React 19 + Zustand (state) | Plain CSS / CSS Modules, no UI framework |
+| Terminal renderer | `@xterm/xterm` | **Same version as VS Code** (see §4.1) |
+| xterm addons | `@xterm/addon-unicode11`, `@xterm/addon-webgl`, `@xterm/addon-fit`, `@xterm/addon-web-links`, `@xterm/addon-search` | The first two are the ones VS Code uses for text rendering |
+| PTY | Own ConPTY wrapper in Rust (`src-tauri/src/conpty.rs`), modelled on node-pty's `conpty.cc` | Uses the **same conpty.dll / OpenConsole.exe as VS Code** (copied from the `node-pty` npm package by `scripts/copy-conpty.cjs`; node-pty itself is never loaded) |
+| Persistence | `%APPDATA%\n-terminal-tauri\config.json` | Atomic write: write a temp file, then rename. First run copies the Electron build's `%APPDATA%\n-terminal\config.json` once (read only) |
+| Editor | CodeMirror 6 (`codemirror` + `@codemirror/*` language packs, one-dark theme, `@codemirror/merge` for diffs) | Approved by the owner 2026-12-03 (files) and 2026-12-04 (diffs) |
+| Git | The `git` CLI via `tokio::process::Command` (no git library, no shell) | Must be installed on the machine |
+| Packaging | `tauri build` → NSIS installer | |
+
+**Do not** swap the ConPTY source (bundled conpty.dll vs. the one in Windows) or the PTY code without asking the user first.
+
+---
+
+## 3. Architecture
+
+```
+src-tauri/               # Rust backend (replaces the Electron main process + preload)
+  src/lib.rs             # app lifecycle, window, every #[tauri::command] (validates payloads)
+  src/conpty.rs          # ConPTY: kernel32 or bundled conpty.dll, spawn/resize/close
+  src/pty.rs             # sessions: flow control, 5 ms batching, flush-before-kill (VS Code)
+  src/shell.rs           # shell resolution, env, prompt hook that reports the cwd (OSC 9;9)
+  src/config.rs          # load/save config JSON (atomic, sanitized like the old store.ts)
+  src/fsvc.rs            # list/read/write files + folder watchers, limited to project folders
+  src/git.rs             # git status/stage/commit/fetch/pull/push/diff via the git CLI
+  src/peacock.rs         # read/write "peacock.color" in .vscode/settings.json (JSONC)
+  tauri.conf.json        # window-less config, CSP, bundle (conpty resources)
+src/
+  renderer/
+    lib/tauri-api.ts    # window.nterm (the NTermApi) on top of Tauri invoke/Channel
+    App.tsx
+    components/
+      Sidebar.tsx       # project groups + tab list
+      TabBar.tsx
+      TerminalView.tsx  # one xterm instance per tab
+      FileView.tsx      # one CodeMirror editor per open file
+      FileTree.tsx      # working tree in the sidebar
+      GitPanel.tsx      # source control section per project
+      DiffView.tsx      # side-by-side diff tab (@codemirror/merge)
+      ColorPicker.tsx
+      AppMenu.tsx       # ☰ dropdown at the top right (About; Settings later)
+      AboutDialog.tsx
+    store/              # Zustand stores
+    lib/xterm-setup.ts  # central xterm config (font, unicode, addons)
+  shared/
+    types.ts            # types shared by main and renderer
+```
+
+### Security rules (mandatory)
+- The page gets no Tauri plugin APIs (capabilities: `core:event:default` only); it calls only the app's own commands
+- The renderer talks to the PTY only through `window.nterm` (`src/renderer/lib/tauri-api.ts`)
+- Validate every command payload in Rust (sessionId must exist, cwd must be a real directory)
+- File IPC (`fs.*`) only touches paths inside a project folder that is in the sidebar (`assertInProject`)
+- Git IPC takes a project folder (checked with `assertInProject`); main finds the repository itself. File paths must be repo-relative, inside the repo, not start with `-`, and are always passed after `--`. Git runs with `execFile` (never a shell) and `GIT_TERMINAL_PROMPT=0`.
+
+### IPC contract
+```ts
+// renderer -> main
+pty.create({ cwd, shell?, cols, rows }) => { sessionId }
+pty.write(sessionId, data)
+pty.resize(sessionId, cols, rows)
+pty.kill(sessionId)
+config.load() => AppConfig
+config.save(AppConfig)
+dialog.pickFolder() => string | null
+
+// main -> renderer
+pty:data   (sessionId, data)
+pty:exit   (sessionId, exitCode)
+```
+
+Batch `pty:data` output (e.g. flush every ~8 ms) so the IPC channel isn't flooded when Claude Code streams large output.
+
+---
+
+## 4. Thai rendering: the most important requirement
+
+### Background
+Claude Code (Ink) calculates string width on its own side. If the terminal counts widths differently, Thai combining marks drift or vanish. Today **Windows Terminal = correct, VS Code integrated terminal = correct, Warp = broken**.
+
+VS Code's terminal uses xterm.js + node-pty, the same stack as ours. So the strategy is **copy VS Code's terminal setup exactly** first, then customize the UI. Don't invent our own config.
+
+### 4.1 Reference implementation: VS Code (MIT license)
+
+Repo: `https://github.com/microsoft/vscode`. Sparse checkout just the terminal parts into `reference/vscode/` (gitignored):
+
+```powershell
+# 🖥 PowerShell
+git clone --depth 1 --filter=blob:none --sparse https://github.com/microsoft/vscode.git reference/vscode
+cd reference/vscode
+git sparse-checkout set src/vs/workbench/contrib/terminal src/vs/platform/terminal package.json
+```
+
+Files to read before writing `xterm-setup.ts` and `pty-manager.ts`:
+
+| File | What to take from it |
+|---|---|
+| `package.json` | Exact versions of `@xterm/*` and `node-pty` |
+| `src/vs/workbench/contrib/terminal/browser/xterm/xtermTerminal.ts` | `new Terminal({...})` options, `_updateUnicodeVersion()`, `_enableWebglRenderer()` with its DOM fallback and context-loss handling |
+| `src/vs/workbench/contrib/terminal/browser/terminalInstance.ts` | What happens in `onProcessReady`: sets `options.windowsPty`, registers the DA1 CSI handler for ConPTY, `reflowCursorLine` |
+| `src/vs/platform/terminal/node/terminalProcess.ts` | node-pty `spawn` options (`useConpty`, `useConptyDll`, `conptyInheritCursor`), kill/spawn throttle, data flush before kill |
+| `src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts` | Default values (unicodeVersion, lineHeight, gpuAcceleration, rescaleOverlappingGlyphs) |
+| `src/vs/workbench/contrib/terminal/common/terminal.ts` | `DEFAULT_LINE_HEIGHT`, other constants |
+
+Note: VS Code `main` may pin beta versions (e.g. `@xterm/xterm 6.1.0-beta.x`, `node-pty 1.2.0-beta.x`). If you hit problems, check out the tag that matches the user's VS Code version (Help → About), e.g. `git fetch --depth 1 origin tag 1.xx.0`, and use the versions from that tag.
+
+When copying code from VS Code: keep the MIT copyright header and add a `THIRD_PARTY_NOTICES.md` entry. Copy only the pieces we need (functions, constants); don't pull in the VS Code DI/service framework.
+
+### 4.2 Settings to copy from VS Code (verified on VS Code main, Dec 2026)
+
+| Item | VS Code value |
+|---|---|
+| Unicode | Load `Unicode11Addon`, then `term.unicode.activeVersion = '11'` (default setting `'11'`) |
+| Unicode graphemes addon | **Not used** by VS Code. Don't add it |
+| `allowProposedApi` | `true` |
+| `lineHeight` | `1` on Windows (`DEFAULT_LINE_HEIGHT`; 1.1 on Linux) |
+| `rescaleOverlappingGlyphs` | `true` |
+| Renderer | `gpuAcceleration: 'auto'` → try WebGL; if it throws, or on `onContextLoss`, dispose it and fall back to the DOM renderer |
+| `windowsPty` | After spawn: `term.options.windowsPty = { backend: 'conpty', buildNumber }` |
+| DA1 response | When backend is ConPTY, register CSI `c` handler that replies `\x1b[?61;4c` (otherwise ConPTY 1.22+ waits for it, causing a startup delay) |
+| node-pty spawn | `useConpty: true` when Windows build ≥ 18309 |
+| Kill/spawn | Keep ≥ 250 ms between kill and spawn on ConPTY; flush data for 250 ms before killing |
+
+Font: VS Code uses the editor font by default (`Consolas, 'Courier New', monospace` on Windows). **n-terminal-tauri deviates here (owner decision, 2026-12-04):** the default is `'Cascadia Mono', 'Leelawadee UI', Consolas, monospace`, 16 px, lineHeight 1.2, because Consolas cells are narrower than Thai glyphs, which `rescaleOverlappingGlyphs` then squeezes and makes hard to read. Cell widths still come from Unicode 11, so this changes only how glyphs look. See `docs/thai-test-results.md`. Font family/size stay configurable.
+
+### Thai characters to watch
+- Zero-width combining marks (width 0): `U+0E31` (ั), `U+0E34–U+0E3A` (ิ ี ึ ื ุ ู ฺ), `U+0E47–U+0E4E` (็ ่ ้ ๊ ๋ ์ ํ ๎)
+- `U+0E33` (ำ, sara am): **width 1** (it is not a combining mark, even though it looks like it has a part above the line)
+- Leading vowels `เ แ โ ใ ไ` are ordinary width-1 characters
+
+### 4.3 xterm config (in `lib/xterm-setup.ts` only)
+```ts
+const term = new Terminal({
+  allowProposedApi: true,
+  fontFamily: settings.fontFamily,     // default: Consolas, 'Courier New', monospace
+  fontSize: settings.fontSize,         // default: 14
+  lineHeight: settings.lineHeight,     // default: 1 (same as VS Code on Windows)
+  rescaleOverlappingGlyphs: true,
+  scrollOnEraseInDisplay: true,
+  scrollback: 10000,
+});
+term.loadAddon(new Unicode11Addon());
+term.unicode.activeVersion = '11';
+// then: try WebGL (fallback to DOM), set windowsPty, register DA1 handler — copy from VS Code
+```
+- Settings should still let you switch renderer (`auto` / `webgl` / `dom`) and lineHeight so problems can be debugged on a real machine
+- Only change a value away from VS Code's if a Phase 0 test fails, and record the reason in `docs/thai-test-results.md`
+
+### Acceptance test (must pass in Phase 0 before any feature work)
+In an n-terminal tab, run `claude` and check each case:
+
+| # | Case | Pass criteria |
+|---|---|---|
+| T1 | Type `ที่บ้านทำตัวไม่ถูก` in Claude Code's input box | Every vowel and tone mark appears on its base consonant; no gaps |
+| T2 | Type `ทำงาน ดำน้ำ` and move with ← → | Cursor doesn't jump; ำ takes 1 cell |
+| T3 | Backspace across `ที่` | Deleted cleanly; no stray marks left behind |
+| T4 | Ask Claude to reply with a long Thai paragraph | Wraps at the right edge correctly; nothing overlaps |
+| T5 | `echo สวัสดีครับ ภาษาไทย` in plain pwsh | Same as Windows Terminal |
+| T6 | Resize the window while Thai text is on screen | Reflows correctly |
+| T7 | Open the same folder in the VS Code terminal and run T1–T4 side by side | n-terminal looks the same as VS Code |
+
+Record results in `docs/thai-test-results.md` (xterm/node-pty versions, renderer actually in use, pass/fail per case, screenshot) **and report to the user before starting Phase 1**.
+
+---
+
+## 5. Features (Phase 1+)
+
+### Data model
+```ts
+interface Project {
+  id: string;
+  name: string;            // defaults to the folder name
+  path: string;            // absolute path
+  color?: string;          // hex, e.g. "#F97316"
+  collapsed: boolean;
+  groupId?: string;        // sidebar group; missing = not in a group
+  order: number;
+}
+
+interface ProjectGroup {   // a sidebar folder only: nothing on disk
+  id: string;
+  name: string;
+  color?: string;          // stored in our config (not Peacock)
+  collapsed: boolean;
+  order: number;
+}
+
+interface TabState {
+  id: string;
+  projectId: string | null; // null = "Ungrouped"
+  title: string;            // user-editable
+  cwd: string;
+  shell: 'pwsh' | 'powershell' | 'cmd' | 'wsl';
+  color?: string;           // overrides the project color
+  pinned: boolean;          // unused: pinning was dropped (2026-12-03); always false
+  startupCommand?: string;  // e.g. "claude"
+  order: number;
+}
+
+interface AppConfig {
+  version: 2;               // v2 (2026-12-04) added groups; v1 files load as "no groups"
+  groups: ProjectGroup[];
+  projects: Project[];
+  tabs: TabState[];         // terminals of projects (ungrouped tabs are not saved)
+  settings: {
+    defaultShell: TabState['shell'];
+    fontFamily: string;
+    fontSize: number;
+    lineHeight: number;
+    renderer: 'auto' | 'webgl' | 'dom';   // default 'auto' like VS Code
+  };
+}
+```
+Bump `version` and write a migration whenever the schema changes.
+
+### Behavior
+- **Sidebar**: lists projects (a project = a root folder); each project expands to show its terminals (e.g. frontend, backend). `+` on a project opens a new terminal at the project root. Projects can be reordered by drag. The tab bar shows the terminals of the selected project.
+- **Projects are saved** (owner decision, 2026-12-03): every project in the sidebar, and every terminal inside a project (title, last cwd, shell, startupCommand), is saved and comes back on restart. Restored terminals start their shell lazily, when first shown. Removing a project from the sidebar never deletes the folder.
+- **Remember the folder**: the shell reports its working directory on every prompt (OSC 9;9 via a small PowerShell/cmd prompt hook; OSC 7 is also accepted), so a terminal that `cd`s into `frontend/` reopens there next time. If the saved folder no longer exists, fall back to the project root, then home.
+- **Add Project**: button → folder picker → create a project from the folder name.
+- **Pin**: dropped (owner decision, 2026-12-03). Project terminals are already saved, so pinning adds nothing.
+- **Color**: right-click a tab → color picker (8–10 preset colors plus custom hex); for a project, right-click → "Change color…" in its menu. A tab's color shows as a thin strip on the left edge plus a background tint.
+- **Peacock**: a project's color *is* its Peacock color (`"peacock.color"` in `<project>/.vscode/settings.json`). Picking a project color writes that one key (creating `.vscode/settings.json` if needed), editing only that spot so comments/formatting and all other settings stay as they were; "No color" writes `""`. We never write `workbench.colorCustomizations`: the Peacock extension watches `peacock.color` and recomputes those itself. Re-read on startup, when projects change, and when the window gets focus. Terminal colors stay in our config. The picker keeps the presets, a hex field and the native color picker (applies when it closes). (Owner decision, 2026-12-04; replaces the read-only rule of 2026-12-03.)
+- **Rename**: double-click the tab name or the project name (an empty name reverts to the automatic one).
+- **Open Claude here**: button/shortcut that opens a new tab in the project folder and runs `claude`.
+- **Tab title**: defaults to the cwd folder name; may update from OSC 0/2 unless the user has renamed it.
+- **Files**: the folder button on a project toggles its working tree (everything except `.git`, loaded per folder, auto-refreshes). Clicking a file opens it as a tab of that project. Ctrl+S saves (line endings and BOM are kept). If the file changes on disk and the tab has no unsaved edits, it reloads live; with unsaved edits a banner offers Reload / Keep mine, and saving over a disk change asks first. Closing a tab or the window with unsaved files asks first. Binary files and files over 5 MB are not opened. Right-click a file or folder in the tree: Open, Copy relative path (relative to the project root, Windows separators), Copy path.
+- **Source control**: the branch button on a project toggles its git section. Status refreshes every 4 s while the window has focus, on focus, and after every action (`--no-optional-locks`, commands queued per repo). Commit with nothing staged asks to stage all (like VS Code). Push without an upstream publishes the branch to `origin`. Every project header shows its sync state even when the git section is closed (`↑n` to push, `↓n` to pull, `⇡` not published; polled every 15 s while focused); main fetches each repo with an upstream in the background every 3 min (plain `git fetch`, non-interactive: `GCM_INTERACTIVE=never`, failures ignored). Push/Pull buttons show the counts and are highlighted when there is something to do. Clicking a changed file opens a read-only side-by-side diff tab (HEAD→index for staged, index→working tree for changes; working-tree diffs update live). Right-click a changed file: Open changes, Open file, Stage/Unstage, Reveal in File Explorer, Copy relative path.
+- **Reveal in File Explorer**: in the right-click menu of the file tree and of changed files.
+- **Sidebar width**: drag the sidebar's right edge (160–640 px, saved in settings); double-click the edge to reset to 240 px.
+- **Project groups** (owner decision, 2026-12-04): the "new group" button in the sidebar header creates a named group (starts in rename mode). Drag a project onto a group header to move it in (at the end), onto another project to go right before it (upper half) or after it (lower half) in that project's group, or onto the "take it out of the group" zone shown while dragging. Right-clicking a project opens its menu: Change color…, Add/Move to group "X" (to the end of that group; a collapsed group expands), Add to a new group…, Remove from group, Rename, Remove from sidebar (owner request, 2026-12-04). Groups can be dragged to reorder, renamed (double-click), colored (right-click: same picker; the color tints the header and the rail along its projects, and is saved in our config, not Peacock), collapsed, and deleted (×: its projects stay in the sidebar, ungrouped). Groups are listed first, then projects not in a group.
+- **App menu** (owner decision, 2026-12-04): the ☰ button at the top right opens a dropdown. Today it holds "About n-terminal" (app version, credit "Created by Atchari Wacheesat", runtime versions); Settings goes here when it is built.
+
+### Keyboard shortcuts
+| Key | Action |
+|---|---|
+| Ctrl+T | New tab in the current project |
+| Ctrl+W | Close tab |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+Shift+C / V | Copy / paste |
+| Ctrl+Shift+L | Open Claude here |
+| Ctrl+B | Toggle sidebar |
+
+Ctrl+C must be sent to the PTY as SIGINT (it must not copy when there's no selection).
+
+---
+
+## 6. Phases
+
+- **Phase 0 — Spike:** sparse-clone VS Code (§4.1), read the files in the table, and write a short summary in `docs/vscode-terminal-notes.md`. Then build one window, one xterm, one pwsh session using the same setup as VS Code. Pass the Thai tests in §4. **This is the gate.**
+- **Phase 1 — Tabs:** multiple tabs, tab bar, rename, close, shortcuts.
+- **Phase 2 — Projects:** sidebar, add project, grouping, open Claude here, saving/restoring projects and their terminals (incl. last cwd).
+- **Phase 3 — Color:** colors for tabs and projects (pinning dropped).
+- **Phase 4 — Polish:** settings UI, installer, app icon.
+
+At the end of each phase: `npm run typecheck` and `npm run lint` pass, then send the user a short summary (in Thai) and **wait for approval** before the next phase.
+
+---
+
+## 7. Commands
+
+```bash
+npm install
+npm run dev          # tauri dev (Vite + cargo run)
+npm run typecheck
+npm run lint
+cargo test --manifest-path src-tauri/Cargo.toml
+npm run build        # tauri build -> src-tauri/target/release/bundle/nsis/
+```
+
+Runs on Windows (🖥) only. Use PowerShell syntax in every script.
+
+---
+
+## 8. Coding Conventions
+
+- TypeScript strict; no `any` (use `unknown` and narrow)
+- Function components and hooks only
+- One xterm instance per tab. Don't destroy it when switching tabs; hide it with CSS and call `fit()` when it becomes visible again
+- On close: `term.dispose()` and kill the PTY every time (no zombie processes)
+- On window close: kill every PTY before quitting
+- Every string in the UI can be English; no i18n needed yet
+- Commit small; commit messages in English (conventional commits)
+
+## 9. Things to avoid
+
+- Don't use `child_process.spawn` in place of a PTY (Claude Code needs a real TTY)
+- Don't hard-code a width table for Thai or add a custom unicode provider. VS Code doesn't need one; if we seem to need one, our setup is different from VS Code somewhere, so find that difference first
+- Don't change xterm options away from VS Code's values without a failing test to justify it
+- Don't commit `reference/vscode/` (put it in `.gitignore`)
+- Don't add heavy dependencies (UI kits, Redux) without asking
+- Don't touch files outside the project folder

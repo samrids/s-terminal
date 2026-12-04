@@ -1,0 +1,130 @@
+// The NTermApi (window.nterm) on top of Tauri: what the Electron preload script used to expose.
+// Import this module before anything else that touches window.nterm.
+
+import { Channel, invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import type { NTermApi, Unsubscribe } from '../../shared/api';
+
+type PtyEvent = { kind: 'data'; id: string; data: string } | { kind: 'exit'; id: string; code: number };
+
+const dataListeners = new Set<(id: string, data: string) => void>();
+const exitListeners = new Set<(id: string, code: number) => void>();
+const fsListeners = new Set<(dir: string, name: string | null) => void>();
+
+// One ordered channel for all PTY output and exits.
+const ptyChannel = new Channel<PtyEvent>();
+ptyChannel.onmessage = (e) => {
+  if (e.kind === 'data') {
+    dataListeners.forEach((cb) => cb(e.id, e.data));
+  } else {
+    exitListeners.forEach((cb) => cb(e.id, e.code));
+  }
+};
+void invoke('pty_subscribe', { onEvent: ptyChannel });
+
+void listen<[string, string | null]>('fs:changed', (e) => {
+  const [dir, name] = e.payload;
+  fsListeners.forEach((cb) => cb(dir, name));
+});
+
+const subscribe = <T>(set: Set<T>, cb: T): Unsubscribe => {
+  set.add(cb);
+  return () => set.delete(cb);
+};
+
+/**
+ * Keyboard input must reach the shell in order. Each session has at most one pty_write in
+ * flight; whatever is typed meanwhile is sent together once it returns.
+ */
+const writes = new Map<string, { inFlight: boolean; pending: string }>();
+function sendWrite(id: string, data: string): void {
+  const w = writes.get(id) ?? { inFlight: false, pending: '' };
+  writes.set(id, w);
+  if (w.inFlight) {
+    w.pending += data;
+    return;
+  }
+  w.inFlight = true;
+  void invoke('pty_write', { id, data })
+    .catch(() => undefined)
+    .finally(() => {
+      w.inFlight = false;
+      const next = w.pending;
+      w.pending = '';
+      if (next) {
+        sendWrite(id, next);
+      } else {
+        writes.delete(id);
+      }
+    });
+}
+
+const fire = (cmd: string, args: Record<string, unknown>): void => {
+  void invoke(cmd, args).catch(() => undefined);
+};
+
+const api: NTermApi = {
+  pty: {
+    create: (opts) => invoke('pty_create', { opts }),
+    write: (id, data) => sendWrite(id, data),
+    resize: (id, cols, rows) => fire('pty_resize', { id, cols, rows }),
+    ack: (id, count) => fire('pty_ack', { id, count }),
+    kill: (id) => invoke('pty_kill', { id }),
+    onData: (cb) => subscribe(dataListeners, cb),
+    onExit: (cb) => subscribe(exitListeners, cb),
+  },
+  config: {
+    load: () => invoke('config_load'),
+    save: (config) => invoke('config_save', { config }),
+  },
+  dialog: {
+    pickFolder: () => invoke('dialog_pick_folder'),
+  },
+  app: {
+    versions: () => invoke('app_versions'),
+    setDirtyCount: (count) => fire('app_set_dirty', { count }),
+  },
+  shell: {
+    reveal: (path) => invoke('shell_reveal', { path }),
+  },
+  git: {
+    status: (dir) => invoke('git_status', { dir }),
+    sync: (dir) => invoke('git_sync', { dir }),
+    stage: (dir, paths) => invoke('git_stage', { dir, paths }),
+    stageAll: (dir) => invoke('git_stage_all', { dir }),
+    unstage: (dir, paths) => invoke('git_unstage', { dir, paths }),
+    commit: (dir, message) => invoke('git_commit', { dir, message }),
+    fetch: (dir) => invoke('git_fetch', { dir }),
+    pull: (dir) => invoke('git_pull', { dir }),
+    push: (dir) => invoke('git_push', { dir }),
+    diff: (dir, path, staged) => invoke('git_diff', { dir, path, staged }),
+  },
+  project: {
+    peacockColor: (root) => invoke('project_peacock_color', { root }),
+    setPeacockColor: (root, color) => invoke('project_set_peacock_color', { root, color }),
+  },
+  fs: {
+    listDir: (dir) => invoke('fs_list_dir', { dir }),
+    readFile: (path) => invoke('fs_read_file', { path }),
+    writeFile: (path, content) => invoke('fs_write_file', { path, content }),
+    watchDir: (dir) => fire('fs_watch_dir', { dir }),
+    unwatchDir: (dir) => fire('fs_unwatch_dir', { dir }),
+    onChanged: (cb) => subscribe(fsListeners, cb),
+  },
+  clipboard: {
+    readText: () => invoke('clipboard_read'),
+    writeText: (text) => invoke('clipboard_write', { text }),
+  },
+};
+
+Object.defineProperty(window, 'nterm', { value: api, writable: false, configurable: false });
+
+// Links (e.g. in the About dialog) open in the default browser, never in the app window.
+document.addEventListener('click', (e) => {
+  const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
+  const href = a?.getAttribute('href') ?? '';
+  if (/^https?:\/\//i.test(href)) {
+    e.preventDefault();
+    fire('open_external', { url: href });
+  }
+});

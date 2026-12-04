@@ -1,0 +1,373 @@
+//! Config file: the Rust port of src/main/store.ts. Same file and schema as the Electron build
+//! (%APPDATA%\n-terminal\config.json), validated/migrated on load and on every save.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use parking_lot::Mutex;
+use serde_json::{json, Map, Value};
+
+use crate::shell::ShellKind;
+
+pub const CONFIG_VERSION: i64 = 2;
+const SIDEBAR_MIN_WIDTH: f64 = 160.0;
+const SIDEBAR_MAX_WIDTH: f64 = 640.0;
+const SAVE_DEBOUNCE: Duration = Duration::from_millis(300);
+const RENDERERS: [&str; 3] = ["auto", "webgl", "dom"];
+
+/// Thai-readable font defaults (keep in sync with DEFAULT_SETTINGS in src/shared/types.ts).
+const FONT_FAMILY: &str = "'Cascadia Mono', 'Leelawadee UI', Consolas, monospace";
+const FONT_SIZE: i64 = 16;
+const LINE_HEIGHT: f64 = 1.2;
+
+fn default_settings() -> Value {
+    json!({
+        "defaultShell": "pwsh",
+        "fontFamily": FONT_FAMILY,
+        "fontSize": FONT_SIZE,
+        "lineHeight": LINE_HEIGHT,
+        "renderer": "auto",
+        "useConptyDll": true,
+        "sidebarWidth": 240,
+    })
+}
+
+fn default_config() -> Value {
+    json!({ "version": CONFIG_VERSION, "groups": [], "projects": [], "tabs": [], "settings": default_settings() })
+}
+
+fn non_empty_str(v: Option<&Value>) -> Option<&str> {
+    v.and_then(Value::as_str).filter(|s| !s.is_empty())
+}
+fn positive(v: Option<&Value>) -> Option<f64> {
+    v.and_then(Value::as_f64).filter(|n| n.is_finite() && *n > 0.0)
+}
+fn is_abs_path(v: Option<&Value>) -> Option<&str> {
+    non_empty_str(v).filter(|s| s.len() < 4096 && Path::new(s).is_absolute())
+}
+fn color(v: Option<&Value>) -> Option<&str> {
+    v.and_then(Value::as_str)
+        .filter(|s| s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit()))
+}
+fn id(v: Option<&Value>) -> Option<&str> {
+    v.and_then(Value::as_str)
+        .filter(|s| (1..=64).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+}
+fn order(v: Option<&Value>, index: usize) -> Value {
+    match v.and_then(Value::as_u64) {
+        Some(n) => json!(n),
+        None => json!(index),
+    }
+}
+fn truncate(s: &str, max: usize) -> String {
+    s.chars().take(max).collect()
+}
+
+pub fn sanitize_settings(raw: Option<&Value>) -> Value {
+    let empty = Map::new();
+    let s = raw.and_then(Value::as_object).unwrap_or(&empty);
+    let d = default_settings();
+    let pick = |k: &str, ok: bool| if ok { s[k].clone() } else { d[k].clone() };
+    let shell_ok = s.get("defaultShell").and_then(Value::as_str).and_then(ShellKind::parse).is_some();
+    let renderer_ok = s.get("renderer").and_then(Value::as_str).is_some_and(|r| RENDERERS.contains(&r));
+    json!({
+        "defaultShell": pick("defaultShell", shell_ok),
+        "fontFamily": pick("fontFamily", non_empty_str(s.get("fontFamily")).is_some()),
+        "fontSize": pick("fontSize", positive(s.get("fontSize")).is_some()),
+        "lineHeight": pick("lineHeight", positive(s.get("lineHeight")).is_some()),
+        "renderer": pick("renderer", renderer_ok),
+        "useConptyDll": pick("useConptyDll", s.get("useConptyDll").is_some_and(Value::is_boolean)),
+        "sidebarWidth": match positive(s.get("sidebarWidth")) {
+            Some(w) => json!(w.clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH).round() as i64),
+            None => d["sidebarWidth"].clone(),
+        },
+    })
+}
+
+fn sanitize_group(raw: &Value, index: usize) -> Option<Value> {
+    let r = raw.as_object()?;
+    let gid = id(r.get("id"))?;
+    let mut g = Map::new();
+    g.insert("id".into(), json!(gid));
+    g.insert("name".into(), json!(non_empty_str(r.get("name")).map(|n| truncate(n, 200)).unwrap_or_else(|| "Group".into())));
+    g.insert("collapsed".into(), json!(r.get("collapsed") == Some(&Value::Bool(true))));
+    g.insert("order".into(), order(r.get("order"), index));
+    if let Some(c) = color(r.get("color")) {
+        g.insert("color".into(), json!(c));
+    }
+    Some(Value::Object(g))
+}
+
+fn sanitize_project(raw: &Value, index: usize, group_ids: &HashSet<String>) -> Option<Value> {
+    let r = raw.as_object()?;
+    let pid = id(r.get("id"))?;
+    let path = is_abs_path(r.get("path"))?;
+    let mut p = Map::new();
+    p.insert("id".into(), json!(pid));
+    p.insert("name".into(), json!(non_empty_str(r.get("name")).map(|n| truncate(n, 200)).unwrap_or_else(|| path.into())));
+    p.insert("path".into(), json!(path));
+    p.insert("collapsed".into(), json!(r.get("collapsed").and_then(Value::as_bool).unwrap_or(false)));
+    p.insert("order".into(), order(r.get("order"), index));
+    if let Some(c) = color(r.get("color")) {
+        p.insert("color".into(), json!(c));
+    }
+    for key in ["filesOpen", "gitOpen"] {
+        if r.get(key) == Some(&Value::Bool(true)) {
+            p.insert(key.into(), json!(true));
+        }
+    }
+    if let Some(g) = id(r.get("groupId")).filter(|g| group_ids.contains(*g)) {
+        p.insert("groupId".into(), json!(g));
+    }
+    Some(Value::Object(p))
+}
+
+fn sanitize_tab(raw: &Value, index: usize, project_ids: &HashSet<String>) -> Option<Value> {
+    let r = raw.as_object()?;
+    let tid = id(r.get("id"))?;
+    let cwd = is_abs_path(r.get("cwd"))?;
+    let project_id = id(r.get("projectId")).filter(|p| project_ids.contains(*p));
+    let pinned = r.get("pinned") == Some(&Value::Bool(true));
+    let shell = r.get("shell").and_then(Value::as_str).filter(|s| ShellKind::parse(s).is_some()).unwrap_or("pwsh");
+    let mut t = Map::new();
+    t.insert("id".into(), json!(tid));
+    t.insert("projectId".into(), project_id.map_or(Value::Null, |p| json!(p)));
+    t.insert("title".into(), json!(non_empty_str(r.get("title")).map(|n| truncate(n, 200)).unwrap_or_else(|| "Terminal".into())));
+    t.insert("renamed".into(), json!(r.get("renamed") == Some(&Value::Bool(true))));
+    t.insert("cwd".into(), json!(cwd));
+    t.insert("shell".into(), json!(shell));
+    t.insert("pinned".into(), json!(pinned));
+    t.insert("order".into(), order(r.get("order"), index));
+    if let Some(c) = color(r.get("color")) {
+        t.insert("color".into(), json!(c));
+    }
+    if let Some(cmd) = non_empty_str(r.get("startupCommand")) {
+        t.insert("startupCommand".into(), json!(truncate(cmd, 1000)));
+    }
+    if r.get("kind").and_then(Value::as_str) == Some("file") {
+        let fp = is_abs_path(r.get("filePath"))?;
+        t.insert("kind".into(), json!("file"));
+        t.insert("filePath".into(), json!(fp));
+        t.remove("startupCommand");
+    }
+    // Only project terminals and pinned tabs are persisted.
+    (project_id.is_some() || pinned).then_some(Value::Object(t))
+}
+
+fn ids(list: &[Value]) -> HashSet<String> {
+    list.iter().filter_map(|v| v["id"].as_str().map(String::from)).collect()
+}
+
+/// Validates/migrates whatever is on disk (or comes over IPC) into the current schema.
+/// v1 -> v2: project groups were added; a v1 file sanitizes to "no groups".
+pub fn sanitize_config(raw: &Value) -> Value {
+    let Some(r) = raw.as_object() else { return default_config() };
+    let arr = |k: &str| r.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
+    let groups: Vec<Value> = arr("groups").iter().enumerate().filter_map(|(i, g)| sanitize_group(g, i)).collect();
+    let group_ids = ids(&groups);
+    let projects: Vec<Value> =
+        arr("projects").iter().enumerate().filter_map(|(i, p)| sanitize_project(p, i, &group_ids)).collect();
+    let project_ids = ids(&projects);
+    let tabs: Vec<Value> = arr("tabs").iter().enumerate().filter_map(|(i, t)| sanitize_tab(t, i, &project_ids)).collect();
+    let tab_ids = ids(&tabs);
+    let mut config = json!({
+        "version": CONFIG_VERSION,
+        "groups": groups,
+        "projects": projects,
+        "tabs": tabs,
+        "settings": sanitize_settings(r.get("settings")),
+    });
+    if let Some(active) = id(r.get("activeTabId")).filter(|a| tab_ids.contains(*a)) {
+        config["activeTabId"] = json!(active);
+    }
+    config
+}
+
+struct State {
+    cache: Option<Value>,
+    dirty: bool,
+    generation: u64,
+}
+
+pub struct ConfigStore {
+    dir: PathBuf,
+    /// The Electron n-terminal's folder: its projects are copied once, on first run (read only).
+    legacy_dir: Option<PathBuf>,
+    state: Mutex<State>,
+    write_lock: Mutex<()>,
+}
+
+fn read_json(path: &Path) -> Option<Value> {
+    let text = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str::<Value>(text.trim_start_matches('\u{FEFF}')).ok()
+}
+
+/// The Electron build's config with this build's font defaults (its other settings are kept).
+fn import_legacy(raw: &Value) -> Value {
+    let mut config = sanitize_config(raw);
+    config["settings"]["fontFamily"] = json!(FONT_FAMILY);
+    config["settings"]["fontSize"] = json!(FONT_SIZE);
+    config["settings"]["lineHeight"] = json!(LINE_HEIGHT);
+    config
+}
+
+impl ConfigStore {
+    pub fn new(dir: PathBuf, legacy_dir: Option<PathBuf>) -> Self {
+        Self { dir, legacy_dir, state: Mutex::new(State { cache: None, dirty: false, generation: 0 }), write_lock: Mutex::new(()) }
+    }
+
+    fn path(&self) -> PathBuf {
+        self.dir.join("config.json")
+    }
+
+    pub fn load(&self) -> Value {
+        let mut st = self.state.lock();
+        if let Some(c) = &st.cache {
+            return c.clone();
+        }
+        let path = self.path();
+        let (loaded, imported) = match read_json(&path) {
+            Some(v) => (sanitize_config(&v), false),
+            None if !path.exists() => match self.legacy_dir.as_ref().and_then(|d| read_json(&d.join("config.json"))) {
+                Some(v) => (import_legacy(&v), true),
+                None => (default_config(), false),
+            },
+            None => (default_config(), false),
+        };
+        st.cache = Some(loaded.clone());
+        if imported {
+            // Write our own copy now, so the Electron file is read only once and never written.
+            st.dirty = true;
+            drop(st);
+            self.flush("import");
+        }
+        loaded
+    }
+
+    pub fn settings(&self) -> (ShellKind, bool) {
+        let c = self.load();
+        let shell = c["settings"]["defaultShell"].as_str().and_then(ShellKind::parse).unwrap_or(ShellKind::Pwsh);
+        (shell, c["settings"]["useConptyDll"].as_bool().unwrap_or(true))
+    }
+
+    /// Root folders of the projects currently in the sidebar (file access is limited to these).
+    pub fn project_roots(&self) -> Vec<String> {
+        let st = self.state.lock();
+        st.cache
+            .as_ref()
+            .and_then(|c| c["projects"].as_array())
+            .map(|ps| ps.iter().filter_map(|p| p["path"].as_str().map(String::from)).collect())
+            .unwrap_or_default()
+    }
+
+    /// Saves are debounced; the file is written atomically (temp file, then rename).
+    pub fn save(self: &std::sync::Arc<Self>, raw: &Value) {
+        let generation = {
+            let mut st = self.state.lock();
+            st.cache = Some(sanitize_config(raw));
+            st.dirty = true;
+            st.generation += 1;
+            st.generation
+        };
+        let me = self.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(SAVE_DEBOUNCE).await;
+            let _ = tokio::task::spawn_blocking(move || {
+                if me.state.lock().generation == generation {
+                    me.flush("async");
+                }
+            })
+            .await;
+        });
+    }
+
+    /// Write any pending change now (also called right before the app quits).
+    pub fn flush(&self, kind: &str) {
+        let _w = self.write_lock.lock();
+        let text = {
+            let mut st = self.state.lock();
+            if !st.dirty {
+                return;
+            }
+            st.dirty = false;
+            match &st.cache {
+                Some(c) => serde_json::to_string_pretty(c).unwrap_or_default(),
+                None => return,
+            }
+        };
+        let tmp = self.dir.join(format!("config.json.{}.{kind}.tmp", std::process::id()));
+        let res = std::fs::create_dir_all(&self.dir)
+            .and_then(|_| std::fs::write(&tmp, text))
+            .and_then(|_| std::fs::rename(&tmp, self.path()));
+        if let Err(e) = res {
+            eprintln!("Failed to save config: {e}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drops_invalid_entries_and_keeps_valid_ones() {
+        let raw = json!({
+            "version": 1,
+            "projects": [
+                { "id": "p1", "name": "A", "path": "C:\\a", "color": "#00ff00", "groupId": "missing" },
+                { "id": "bad id!", "path": "C:\\b" },
+                { "id": "p3", "path": "relative" }
+            ],
+            "tabs": [
+                { "id": "t1", "projectId": "p1", "cwd": "C:\\a", "shell": "cmd" },
+                { "id": "t2", "projectId": null, "cwd": "C:\\a" },
+                { "id": "t3", "projectId": "p1", "cwd": "C:\\a", "kind": "file", "filePath": "C:\\a\\.env", "startupCommand": "x" }
+            ],
+            "activeTabId": "t2",
+            "settings": { "sidebarWidth": 9999, "renderer": "nope", "fontSize": 16 }
+        });
+        let c = sanitize_config(&raw);
+        assert_eq!(c["version"], 2);
+        assert_eq!(c["projects"].as_array().unwrap().len(), 1);
+        assert!(c["projects"][0].get("groupId").is_none());
+        assert_eq!(c["tabs"].as_array().unwrap().len(), 2);
+        assert_eq!(c["tabs"][0]["shell"], "cmd");
+        assert_eq!(c["tabs"][1]["kind"], "file");
+        assert!(c["tabs"][1].get("startupCommand").is_none());
+        assert!(c.get("activeTabId").is_none());
+        assert_eq!(c["settings"]["sidebarWidth"], 640);
+        assert_eq!(c["settings"]["renderer"], "auto");
+        assert_eq!(c["settings"]["fontSize"], 16);
+    }
+
+    #[test]
+    fn imports_legacy_config_once_with_new_fonts() {
+        let base = std::env::temp_dir().join(format!("nterm-cfg-test-{}", std::process::id()));
+        let (dir, legacy) = (base.join("new"), base.join("old"));
+        std::fs::create_dir_all(&legacy).unwrap();
+        let old = json!({ "version": 2, "projects": [{ "id": "p1", "name": "A", "path": "C:\\a" }],
+            "settings": { "fontFamily": "Consolas", "fontSize": 14, "defaultShell": "cmd" } });
+        let old_text = serde_json::to_string(&old).unwrap();
+        std::fs::write(legacy.join("config.json"), &old_text).unwrap();
+
+        let store = ConfigStore::new(dir.clone(), Some(legacy.clone()));
+        let c = store.load();
+        assert_eq!(c["projects"][0]["id"], "p1");
+        assert_eq!(c["settings"]["fontFamily"], FONT_FAMILY);
+        assert_eq!(c["settings"]["defaultShell"], "cmd");
+        assert!(dir.join("config.json").is_file(), "own copy written");
+        assert_eq!(std::fs::read_to_string(legacy.join("config.json")).unwrap(), old_text, "legacy untouched");
+
+        // Our own file wins from now on.
+        std::fs::write(legacy.join("config.json"), "{}").unwrap();
+        let again = ConfigStore::new(dir, Some(legacy)).load();
+        assert_eq!(again["projects"][0]["id"], "p1");
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn non_object_gives_defaults() {
+        assert_eq!(sanitize_config(&json!(null)), default_config());
+    }
+}

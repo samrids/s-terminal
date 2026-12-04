@@ -1,0 +1,522 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { CSSProperties } from 'react';
+import { SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH } from '../shared/types';
+import type { RendererKind, VersionInfo } from '../shared/types';
+import { AboutDialog } from './components/AboutDialog';
+import { AppMenu } from './components/AppMenu';
+import { ColorPicker } from './components/ColorPicker';
+import { DiffView } from './components/DiffView';
+import { FileView } from './components/FileView';
+import { Sidebar } from './components/Sidebar';
+import { TabBar } from './components/TabBar';
+import { TerminalView } from './components/TerminalView';
+import type { TerminalStatus } from './components/TerminalView';
+import { refreshPeacock } from './lib/peacock';
+import { persistNow, useConfigStore } from './store/config-store';
+import { folderName, tabsOf, useWorkspace } from './store/workspace-store';
+
+/** Shells set the console title to their own executable path; that's noise, keep the folder name. */
+function isUsefulTitle(title: string): boolean {
+  const t = title.trim();
+  return t.length > 0 && !/\.exe$/i.test(t);
+}
+
+export function App() {
+  const loaded = useConfigStore((s) => s.loaded);
+  const settings = useConfigStore((s) => s.config.settings);
+  const load = useConfigStore((s) => s.load);
+  const updateSettings = useConfigStore((s) => s.updateSettings);
+
+  const ws = useWorkspace();
+  const [versions, setVersions] = useState<VersionInfo | undefined>();
+  const [statuses, setStatuses] = useState<Record<string, TerminalStatus>>({});
+  const [focusToken, setFocusToken] = useState(0);
+  const refocus = useCallback(() => setFocusToken((n) => n + 1), []);
+  const [picker, setPicker] = useState<{ kind: 'group' | 'project' | 'tab'; id: string; x: number; y: number } | undefined>();
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const closePicker = useCallback(() => setPicker(undefined), []);
+  /** Width while the sidebar edge is being dragged (saved to settings on release). */
+  const [dragWidth, setDragWidth] = useState<number | undefined>();
+
+  useEffect(() => {
+    void load().then(() => {
+      useWorkspace.getState().hydrate(useConfigStore.getState().config);
+      void refreshPeacock();
+      // Save whenever projects/terminals change (main debounces and writes atomically).
+      useWorkspace.subscribe((s, prev) => {
+        if (
+          s.groups !== prev.groups ||
+          s.projects !== prev.projects ||
+          s.tabs !== prev.tabs ||
+          s.activeTabId !== prev.activeTabId
+        ) {
+          persistNow();
+        }
+        if (s.projects.length !== prev.projects.length) {
+          void refreshPeacock();
+        }
+      });
+    });
+    void window.nterm.app.versions().then(setVersions);
+    // Pick up Peacock color changes made in VS Code when coming back to this window.
+    const onFocus = (): void => void refreshPeacock();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [load]);
+
+  // Main asks before closing the window while files have unsaved changes.
+  const dirtyCount = ws.tabs.filter((t) => t.dirty).length;
+  useEffect(() => {
+    window.nterm.app.setDirtyCount(dirtyCount);
+  }, [dirtyCount]);
+
+  const closeTab = useCallback(
+    (id: string) => {
+      const tab = useWorkspace.getState().tabs.find((t) => t.id === id);
+      if (tab?.dirty && !window.confirm(`"${tab.title}" has unsaved changes. Close without saving?`)) {
+        return;
+      }
+      useWorkspace.getState().closeTab(id);
+      setStatuses((s) => {
+        const next = { ...s };
+        delete next[id];
+        return next;
+      });
+      refocus();
+    },
+    [refocus],
+  );
+
+  const newTerminal = useCallback(
+    (projectId?: string | null) => {
+      useWorkspace.getState().newTab(projectId === undefined ? {} : { projectId });
+      refocus();
+    },
+    [refocus],
+  );
+
+  const openClaude = useCallback(
+    (projectId?: string | null) => {
+      useWorkspace.getState().newTab({ ...(projectId === undefined ? {} : { projectId }), startupCommand: 'claude' });
+      refocus();
+    },
+    [refocus],
+  );
+
+  const addProject = useCallback(async () => {
+    const path = await window.nterm.dialog.pickFolder();
+    if (path) {
+      useWorkspace.getState().addProject(path);
+      refocus();
+    }
+  }, [refocus]);
+
+  const removeProject = useCallback((id: string) => {
+    const st = useWorkspace.getState();
+    const project = st.projects.find((p) => p.id === id);
+    const count = tabsOf(st.tabs, id).length;
+    if (!project) {
+      return;
+    }
+    const msg =
+      count > 0
+        ? `Remove "${project.name}" from the sidebar and close its ${count} terminal(s)?\nThe folder itself is not deleted.`
+        : `Remove "${project.name}" from the sidebar?\nThe folder itself is not deleted.`;
+    if (window.confirm(msg)) {
+      st.removeProject(id);
+    }
+  }, []);
+
+  const removeGroup = useCallback((id: string) => {
+    const st = useWorkspace.getState();
+    const group = st.groups.find((g) => g.id === id);
+    if (!group) {
+      return;
+    }
+    const count = st.projects.filter((p) => p.groupId === id).length;
+    if (count === 0 || window.confirm(`Delete the group "${group.name}"?\nIts ${count} project(s) stay in the sidebar.`)) {
+      st.removeGroup(id);
+    }
+  }, []);
+
+  // App shortcuts run in the capture phase so xterm never sees them.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (!e.ctrlKey || e.altKey || e.metaKey) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      const st = useWorkspace.getState();
+      let handled = true;
+      if (key === 't' && !e.shiftKey) {
+        newTerminal();
+      } else if (key === 'w' && !e.shiftKey) {
+        if (st.activeTabId) {
+          closeTab(st.activeTabId);
+        }
+      } else if (e.key === 'Tab') {
+        st.cycle(e.shiftKey ? -1 : 1);
+        refocus();
+      } else if (key === 'l' && e.shiftKey) {
+        openClaude();
+      } else if (key === 'b' && !e.shiftKey) {
+        st.toggleSidebar();
+        refocus();
+      } else {
+        handled = false;
+      }
+      if (handled) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [closeTab, newTerminal, openClaude, refocus]);
+
+  if (!loaded || !ws.hydrated) {
+    return null;
+  }
+
+  const status = ws.activeTabId ? statuses[ws.activeTabId] : undefined;
+  const sidebarWidth = dragWidth ?? settings.sidebarWidth;
+  const clampWidth = (w: number): number => Math.round(Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, w)));
+  const activeTab = ws.tabs.find((t) => t.id === ws.activeTabId);
+  const groupTabs = tabsOf(ws.tabs, ws.activeProjectId);
+  const activeProject = ws.projects.find((p) => p.id === ws.activeProjectId);
+
+  return (
+    <div
+      className={`app${ws.sidebarVisible ? '' : ' sidebar-hidden'}${dragWidth !== undefined ? ' resizing' : ''}`}
+      style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties}
+    >
+      {ws.sidebarVisible && (
+        <div
+          className="sidebar-resizer"
+          style={{ left: sidebarWidth - 3 }}
+          title="Drag to resize · double-click to reset"
+          onPointerDown={(e) => {
+            if (e.button !== 0) {
+              return;
+            }
+            e.preventDefault();
+            // Listen on the window, not the thin handle: the pointer leaves it as soon as it moves.
+            let last = clampWidth(e.clientX);
+            setDragWidth(last);
+            const onMove = (ev: PointerEvent): void => {
+              last = clampWidth(ev.clientX);
+              setDragWidth(last);
+            };
+            const finish = (save: boolean): void => {
+              window.removeEventListener('pointermove', onMove);
+              window.removeEventListener('pointerup', onUp);
+              window.removeEventListener('blur', onCancel);
+              if (save) {
+                updateSettings({ sidebarWidth: last });
+              }
+              setDragWidth(undefined);
+              refocus();
+            };
+            const onUp = (): void => finish(true);
+            const onCancel = (): void => finish(true);
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+            window.addEventListener('blur', onCancel);
+          }}
+          onDoubleClick={() => updateSettings({ sidebarWidth: SIDEBAR_DEFAULT_WIDTH })}
+        />
+      )}
+      {ws.sidebarVisible && (
+        <Sidebar
+          groups={ws.groups}
+          projects={ws.projects}
+          peacock={ws.peacock}
+          tabs={ws.tabs}
+          activeTabId={ws.activeTabId}
+          activeProjectId={ws.activeProjectId}
+          onAddProject={() => void addProject()}
+          onSelectProject={(id) => {
+            ws.selectProject(id);
+            refocus();
+          }}
+          onToggleCollapsed={ws.toggleCollapsed}
+          onRenameProject={(id, name) => {
+            ws.renameProject(id, name);
+            refocus();
+          }}
+          onRemoveProject={removeProject}
+          onPlaceProject={ws.placeProject}
+          onAddGroup={() => ws.addGroup()}
+          onRenameGroup={ws.renameGroup}
+          onRemoveGroup={removeGroup}
+          onToggleGroupCollapsed={ws.toggleGroupCollapsed}
+          onMoveGroup={ws.moveGroup}
+          onNewTerminal={newTerminal}
+          onOpenClaude={openClaude}
+          onActivateTab={(id) => {
+            ws.activate(id);
+            refocus();
+          }}
+          onCloseTab={closeTab}
+          onRenameTab={ws.rename}
+          onColorMenu={(kind, id, x, y) => setPicker({ kind, id, x, y })}
+          onToggleFiles={ws.toggleFiles}
+          onToggleGit={ws.toggleGit}
+          onOpenDiff={(projectId, root, rel, staged) => {
+            ws.openDiff(projectId, root, rel, staged);
+            refocus();
+          }}
+          onOpenFile={(projectId, path) => {
+            ws.openFile(projectId, path);
+            refocus();
+          }}
+          activeFilePath={activeTab?.kind === 'file' ? activeTab.filePath : undefined}
+        />
+      )}
+      <div className="main-column">
+        <div className="top-bar">
+          <TabBar
+            tabs={groupTabs}
+            projects={ws.projects}
+            peacock={ws.peacock}
+            activeId={ws.activeTabId}
+            onColorMenu={(id, x, y) => setPicker({ kind: 'tab', id, x, y })}
+            onActivate={(id) => {
+              ws.activate(id);
+              refocus();
+            }}
+            onClose={closeTab}
+            onRename={ws.rename}
+            onNew={() => newTerminal()}
+            onOpenClaude={() => openClaude()}
+          />
+          <AppMenu onAbout={() => setAboutOpen(true)} onClosed={refocus} />
+        </div>
+        <main className="terminal-area">
+          {ws.tabs
+            .filter((tab) => tab.started && tab.kind === 'file' && tab.filePath)
+            .map((tab) => (
+              <FileView
+                key={tab.id}
+                path={tab.filePath ?? ''}
+                settings={settings}
+                visible={tab.id === ws.activeTabId}
+                focusToken={focusToken}
+                onDirty={(d) => ws.setDirty(tab.id, d)}
+              />
+            ))}
+          {ws.tabs
+            .filter((tab) => tab.started && tab.kind === 'diff' && tab.diff && tab.filePath)
+            .map((tab) => {
+              const project = ws.projects.find((p) => p.id === tab.projectId);
+              return project && tab.diff ? (
+                <DiffView
+                  key={tab.id}
+                  projectDir={project.path}
+                  filePath={tab.filePath ?? ''}
+                  relPath={tab.diff.relPath}
+                  staged={tab.diff.staged}
+                  settings={settings}
+                  visible={tab.id === ws.activeTabId}
+                  focusToken={focusToken}
+                />
+              ) : null;
+            })}
+          {ws.tabs
+            .filter((tab) => tab.started && tab.kind !== 'file' && tab.kind !== 'diff')
+            .map((tab) => {
+              const project = ws.projects.find((p) => p.id === tab.projectId);
+              return (
+                <TerminalView
+                  key={tab.id}
+                  settings={settings}
+                  cwd={tab.cwd === '' ? undefined : tab.cwd}
+                  fallbackCwd={project?.path}
+                  shell={tab.shell}
+                  startupCommand={tab.startupCommand}
+                  visible={tab.id === ws.activeTabId}
+                  focusToken={focusToken}
+                  onStatus={(s) => setStatuses((prev) => ({ ...prev, [tab.id]: s }))}
+                  onReady={(cwd) => {
+                    ws.setCwd(tab.id, cwd);
+                    if (!tab.cwd) {
+                      ws.setAutoTitle(tab.id, folderName(cwd));
+                    }
+                  }}
+                  onCwd={(cwd) => {
+                    ws.setCwd(tab.id, cwd);
+                    ws.setAutoTitle(tab.id, folderName(cwd));
+                  }}
+                  onTitle={(title) => {
+                    if (isUsefulTitle(title)) {
+                      ws.setAutoTitle(tab.id, title);
+                    }
+                  }}
+                  onExit={(code) => {
+                    // Like Windows Terminal's "graceful" close: clean exits close the tab; errors stay visible.
+                    if (code === 0) {
+                      closeTab(tab.id);
+                    }
+                  }}
+                />
+              );
+            })}
+          {!ws.activeTabId && (
+            <div className="empty-state">
+              <div className="empty-title">{activeProject ? activeProject.name : 'No terminal open'}</div>
+              {activeProject && <div className="empty-path">{activeProject.path}</div>}
+              <div className="empty-actions">
+                <button onClick={() => newTerminal()}>
+                  New terminal <kbd>Ctrl+T</kbd>
+                </button>
+                <button onClick={() => openClaude()}>
+                  ✳ Open Claude here <kbd>Ctrl+Shift+L</kbd>
+                </button>
+                {!activeProject && <button onClick={() => void addProject()}>Add project folder…</button>}
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+      {picker?.kind === 'group' && (() => {
+        const group = ws.groups.find((g) => g.id === picker.id);
+        if (!group) {
+          return null;
+        }
+        return (
+          <ColorPicker
+            x={picker.x}
+            y={picker.y}
+            title={`Group color: ${group.name}`}
+            value={group.color}
+            clearLabel="No color"
+            clearDisabled={!group.color}
+            onPick={(color) => {
+              setPicker(undefined);
+              refocus();
+              ws.setGroupColor(group.id, color);
+            }}
+            onClose={closePicker}
+          />
+        );
+      })()}
+      {picker && picker.kind !== 'group' && (() => {
+        const project = picker.kind === 'project' ? ws.projects.find((p) => p.id === picker.id) : undefined;
+        const tab = picker.kind === 'tab' ? ws.tabs.find((x) => x.id === picker.id) : undefined;
+        if (!project && !tab) {
+          return null;
+        }
+        return (
+          <ColorPicker
+            x={picker.x}
+            y={picker.y}
+            title={project ? `Project color: ${project.name}` : `Terminal color: ${tab?.title ?? ''}`}
+            note={project ? 'Saved as peacock.color in .vscode/settings.json' : undefined}
+            value={project ? (project.color ?? ws.peacock[project.id]) : tab?.color}
+            clearLabel={project ? 'No color' : tab?.projectId ? 'Use project color' : 'No color'}
+            clearDisabled={project ? !(project.color ?? ws.peacock[project.id]) : !tab?.color}
+            onPick={(color) => {
+              setPicker(undefined);
+              refocus();
+              if (tab) {
+                ws.setTabColor(tab.id, color);
+                return;
+              }
+              if (!project) {
+                return;
+              }
+              // Project color = Peacock color: write it to the project's .vscode/settings.json
+              // (VS Code's Peacock picks the change up and recolors the window itself).
+              void window.nterm.project
+                .setPeacockColor(project.path, color ?? null)
+                .then(() => {
+                  ws.setProjectColor(project.id, undefined);
+                  const next = { ...useWorkspace.getState().peacock };
+                  if (color) {
+                    next[project.id] = color.toUpperCase();
+                  } else {
+                    delete next[project.id];
+                  }
+                  ws.setPeacock(next);
+                  void refreshPeacock();
+                })
+                .catch((e: unknown) => {
+                  window.alert(`Could not save the color to .vscode/settings.json:\n${String(e)}`);
+                });
+            }}
+            onClose={closePicker}
+          />
+        );
+      })()}
+      {aboutOpen && (
+        <AboutDialog
+          versions={versions}
+          onClose={() => {
+            setAboutOpen(false);
+            refocus();
+          }}
+        />
+      )}
+      <footer className="status-bar">
+        {(activeTab?.kind === 'file' || activeTab?.kind === 'diff') && (
+          <span className="status-file" title={activeTab.filePath}>
+            {activeTab.filePath}
+            {activeTab.dirty ? ' ● unsaved — Ctrl+S to save' : ''}
+          </span>
+        )}
+        {activeTab?.kind !== 'file' && activeTab?.kind !== 'diff' && (
+          <>
+            <span title="Renderer actually in use">
+              renderer: <b>{status?.renderer ?? '…'}</b>
+            </span>
+            <span>{status ? `${status.cols}×${status.rows}` : ''}</span>
+            <span>xterm {__XTERM_VERSION__}</span>
+            {versions && (
+              <>
+                <span>WebView2 {versions.webview2}</span>
+                <span>
+                  conpty: {status?.useConptyDll === undefined ? '…' : status.useConptyDll ? 'bundled dll' : 'Windows inbox'}
+                </span>
+                <span>Win build {versions.windowsBuild}</span>
+              </>
+            )}
+            {status?.exited !== undefined && <span className="exited">exited ({status.exited})</span>}
+          </>
+        )}
+        <span className="spacer" />
+        <label>
+          renderer
+          <select value={settings.renderer} onChange={(e) => updateSettings({ renderer: e.target.value as RendererKind })}>
+            <option value="auto">auto</option>
+            <option value="webgl">webgl</option>
+            <option value="dom">dom</option>
+          </select>
+        </label>
+        <label>
+          lineHeight
+          <input
+            type="number"
+            step={0.05}
+            min={0.8}
+            max={2}
+            value={settings.lineHeight}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (Number.isFinite(v) && v > 0) {
+                updateSettings({ lineHeight: v });
+              }
+            }}
+          />
+        </label>
+        <label title="Use node-pty's bundled conpty.dll (VS Code default) for new terminals, instead of Windows' inbox ConPTY">
+          <input
+            type="checkbox"
+            checked={settings.useConptyDll}
+            onChange={(e) => updateSettings({ useConptyDll: e.target.checked })}
+          />
+          conpty.dll
+        </label>
+      </footer>
+    </div>
+  );
+}

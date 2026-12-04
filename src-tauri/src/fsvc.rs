@@ -1,0 +1,231 @@
+//! File access limited to the sidebar's project folders: the Rust port of src/main/fs-service.ts.
+
+use std::collections::HashMap;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use parking_lot::Mutex;
+use serde::Serialize;
+
+/// Files larger than this are not opened in the editor.
+pub const MAX_EDIT_BYTES: u64 = 5 * 1024 * 1024;
+/// Folders never listed in the tree.
+const HIDDEN_NAMES: [&str; 1] = [".git"];
+const MAX_ENTRIES: usize = 5000;
+const WATCH_DEBOUNCE: Duration = Duration::from_millis(80);
+
+/// Lexical equivalent of node's path.resolve() for an absolute path (no disk access).
+pub fn normalize(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::ParentDir => {
+                if !matches!(out.components().next_back(), Some(Component::RootDir) | Some(Component::Prefix(_)) | None) {
+                    out.pop();
+                }
+            }
+            Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+fn key(p: &Path) -> String {
+    p.to_string_lossy().trim_end_matches(['\\', '/']).to_lowercase()
+}
+
+/// `child` is `root` or inside it (case-insensitive, like Windows paths).
+pub fn is_within(root: &Path, child: &Path) -> bool {
+    let (r, c) = (key(&normalize(root)), key(&normalize(child)));
+    c == r || c.starts_with(&format!("{r}\\"))
+}
+
+/// Resolves `p` and checks that it lies inside one of the given project folders.
+/// Every file operation from the renderer goes through this.
+pub fn assert_in_project(p: &str, roots: &[String]) -> Result<PathBuf, String> {
+    let path = Path::new(p);
+    if p.is_empty() || p.len() > 4096 || !path.is_absolute() {
+        return Err("Invalid path".into());
+    }
+    let full = normalize(path);
+    if roots.iter().any(|r| is_within(Path::new(r), &full)) {
+        Ok(full)
+    } else {
+        Err("Path is outside the project folders".into())
+    }
+}
+
+#[derive(Serialize)]
+pub struct DirEntry {
+    name: String,
+    path: String,
+    kind: &'static str,
+}
+
+pub fn list_dir(dir: &Path) -> Result<Vec<DirEntry>, String> {
+    let mut entries = Vec::new();
+    for it in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let Ok(it) = it else { continue };
+        let name = it.file_name().to_string_lossy().into_owned();
+        if HIDDEN_NAMES.contains(&name.as_str()) {
+            continue;
+        }
+        let ft = it.file_type().map_err(|e| e.to_string())?;
+        let mut is_dir = ft.is_dir();
+        if ft.is_symlink() {
+            is_dir = std::fs::metadata(it.path()).map(|m| m.is_dir()).unwrap_or(false);
+        }
+        entries.push(DirEntry { name, path: it.path().to_string_lossy().into_owned(), kind: if is_dir { "dir" } else { "file" } });
+        if entries.len() >= MAX_ENTRIES {
+            break;
+        }
+    }
+    // Folders first, then files; case-insensitive like Explorer / VS Code.
+    entries.sort_by(|a, b| (a.kind != "dir").cmp(&(b.kind != "dir")).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    Ok(entries)
+}
+
+fn mtime_ms(meta: &std::fs::Metadata) -> f64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs_f64() * 1000.0)
+        .unwrap_or(0.0)
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ReadFileResult {
+    Text {
+        content: String,
+        #[serde(rename = "mtimeMs")]
+        mtime_ms: f64,
+    },
+    Binary { size: u64 },
+    TooLarge { size: u64 },
+}
+
+pub fn read_text_file(path: &Path) -> Result<ReadFileResult, String> {
+    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    if meta.len() > MAX_EDIT_BYTES {
+        return Ok(ReadFileResult::TooLarge { size: meta.len() });
+    }
+    let buf = std::fs::read(path).map_err(|e| e.to_string())?;
+    // NUL byte in the first 8 KB = binary (same heuristic as git / VS Code).
+    if buf.iter().take(8192).any(|b| *b == 0) {
+        return Ok(ReadFileResult::Binary { size: meta.len() });
+    }
+    Ok(ReadFileResult::Text { content: String::from_utf8_lossy(&buf).into_owned(), mtime_ms: mtime_ms(&meta) })
+}
+
+/// Writes in place (keeps the file's identity, permissions and hard links). Returns the new mtime.
+pub fn write_text_file(path: &Path, content: &str) -> Result<f64, String> {
+    std::fs::write(path, content).map_err(|e| e.to_string())?;
+    std::fs::metadata(path).map(|m| mtime_ms(&m)).map_err(|e| e.to_string())
+}
+
+struct WatchEntry {
+    _watcher: RecommendedWatcher,
+    refs: usize,
+}
+
+/// Ref-counted directory watchers. Watching the parent folder (not the file itself) also catches
+/// editors/tools that save by writing a temp file and renaming it over the original.
+pub struct DirWatchers {
+    watchers: Mutex<HashMap<String, WatchEntry>>,
+    pending: Arc<Mutex<HashMap<(String, Option<String>), u64>>>,
+    counter: Arc<AtomicU64>,
+    on_change: Arc<dyn Fn(String, Option<String>) + Send + Sync>,
+}
+
+impl DirWatchers {
+    pub fn new(on_change: impl Fn(String, Option<String>) + Send + Sync + 'static) -> Self {
+        Self {
+            watchers: Mutex::new(HashMap::new()),
+            pending: Arc::new(Mutex::new(HashMap::new())),
+            counter: Arc::new(AtomicU64::new(0)),
+            on_change: Arc::new(on_change),
+        }
+    }
+
+    pub fn add(&self, dir: &Path) {
+        let k = key(dir);
+        let mut map = self.watchers.lock();
+        if let Some(w) = map.get_mut(&k) {
+            w.refs += 1;
+            return;
+        }
+        let dir_s = dir.to_string_lossy().into_owned();
+        let (pending, counter, on_change) = (self.pending.clone(), self.counter.clone(), self.on_change.clone());
+        let handler = move |res: notify::Result<notify::Event>| {
+            let Ok(event) = res else { return };
+            let names: Vec<Option<String>> = if event.paths.is_empty() {
+                vec![None]
+            } else {
+                event.paths.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect()
+            };
+            for name in names {
+                let generation = counter.fetch_add(1, Ordering::SeqCst);
+                let pkey = (dir_s.clone(), name.clone());
+                pending.lock().insert(pkey.clone(), generation);
+                let (pending, on_change) = (pending.clone(), on_change.clone());
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(WATCH_DEBOUNCE).await;
+                    let fire = {
+                        let mut p = pending.lock();
+                        if p.get(&pkey) == Some(&generation) {
+                            p.remove(&pkey);
+                            true
+                        } else {
+                            false
+                        }
+                    };
+                    if fire {
+                        on_change(pkey.0, pkey.1);
+                    }
+                });
+            }
+        };
+        // Folder vanished or cannot be watched: the tree just won't auto-refresh.
+        if let Ok(mut watcher) = notify::recommended_watcher(handler) {
+            if watcher.watch(dir, RecursiveMode::NonRecursive).is_ok() {
+                map.insert(k, WatchEntry { _watcher: watcher, refs: 1 });
+            }
+        }
+    }
+
+    pub fn remove(&self, dir: &str) {
+        let k = key(Path::new(dir));
+        let mut map = self.watchers.lock();
+        if let Some(w) = map.get_mut(&k) {
+            w.refs -= 1;
+            if w.refs == 0 {
+                map.remove(&k);
+            }
+        }
+    }
+
+    pub fn dispose_all(&self) {
+        self.watchers.lock().clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_boundaries() {
+        let roots = vec!["C:\\Work\\app".to_string()];
+        assert!(assert_in_project("C:\\work\\APP\\src\\a.ts", &roots).is_ok());
+        assert!(assert_in_project("C:\\Work\\app", &roots).is_ok());
+        assert!(assert_in_project("C:\\Work\\app\\..\\secret.txt", &roots).is_err());
+        assert!(assert_in_project("C:\\Work\\apple\\x", &roots).is_err());
+        assert!(assert_in_project("relative\\x", &roots).is_err());
+        assert!(assert_in_project("C:\\Work\\app\\src\\..\\..\\app\\ok", &roots).is_ok());
+    }
+}

@@ -1,0 +1,237 @@
+// Types shared by the main, preload and renderer processes.
+
+export type ShellKind = 'pwsh' | 'powershell' | 'cmd' | 'wsl';
+export type RendererKind = 'auto' | 'webgl' | 'dom';
+
+export interface Project {
+  id: string;
+  name: string;
+  path: string;
+  color?: string;
+  collapsed: boolean;
+  /** Whether the file tree is shown under the project in the sidebar. */
+  filesOpen?: boolean;
+  /** Whether the Source Control (git) section is shown under the project. */
+  gitOpen?: boolean;
+  /** Sidebar group the project is in; missing = not in a group. */
+  groupId?: string;
+  order: number;
+}
+
+/** A named, colored group of projects in the sidebar (only a sidebar folder: nothing on disk). */
+export interface ProjectGroup {
+  id: string;
+  name: string;
+  color?: string;
+  collapsed: boolean;
+  order: number;
+}
+
+/** 'diff' tabs are never saved. */
+export type TabKind = 'terminal' | 'file' | 'diff';
+
+export interface TabState {
+  id: string;
+  /** Missing = 'terminal' (configs written before file tabs existed). */
+  kind?: TabKind;
+  /** Absolute path of the open file (file tabs only). */
+  filePath?: string;
+  projectId: string | null;
+  title: string;
+  /** True when the user renamed the tab (title is then not updated automatically). */
+  renamed?: boolean;
+  /** Last known working directory (tracked via OSC 9;9 / OSC 7); restored on restart. */
+  cwd: string;
+  shell: ShellKind;
+  color?: string;
+  pinned: boolean;
+  startupCommand?: string;
+  order: number;
+}
+
+export interface AppSettings {
+  defaultShell: ShellKind;
+  fontFamily: string;
+  fontSize: number;
+  lineHeight: number;
+  renderer: RendererKind;
+  /**
+   * Use the bundled conpty.dll (from Windows Terminal, as shipped with node-pty) instead of the one in Windows.
+   * Mirrors VS Code's `terminal.integrated.windowsUseConptyDll` (default true).
+   */
+  useConptyDll: boolean;
+  /** Sidebar width in px (dragged by the user). */
+  sidebarWidth: number;
+}
+
+export const SIDEBAR_MIN_WIDTH = 160;
+export const SIDEBAR_MAX_WIDTH = 640;
+export const SIDEBAR_DEFAULT_WIDTH = 240;
+
+/** v2 (2026-12-04): added project groups. */
+export const CONFIG_VERSION = 2;
+
+export interface AppConfig {
+  version: typeof CONFIG_VERSION;
+  groups: ProjectGroup[];
+  projects: Project[];
+  /** Terminals of projects (always) and pinned ungrouped tabs (Phase 3). */
+  tabs: TabState[];
+  /** Tab that was active when the app was closed. */
+  activeTabId?: string;
+  settings: AppSettings;
+}
+
+/** Mirrors VS Code's IProcessReadyWindowsPty. */
+export interface WindowsPtyInfo {
+  backend: 'conpty';
+  buildNumber: number;
+}
+
+export interface PtyCreateOptions {
+  cwd?: string;
+  shell?: ShellKind;
+  cols: number;
+  rows: number;
+}
+
+export interface PtyCreateResult {
+  sessionId: string;
+  /** The directory the shell was actually started in. */
+  cwd: string;
+  windowsPty: WindowsPtyInfo | undefined;
+  /** Whether the bundled conpty.dll is in use (VS Code enables reflowCursorLine for it). */
+  useConptyDll: boolean;
+}
+
+export interface VersionInfo {
+  /** n-terminal's own version. */
+  app: string;
+  tauri: string;
+  webview2: string;
+  windowsBuild: number;
+}
+
+// VS Code: DEFAULT_LINE_HEIGHT = isLinux ? 1.1 : 1, editor font on Windows = Consolas, 'Courier New', monospace.
+export const DEFAULT_SETTINGS: AppSettings = {
+  defaultShell: 'pwsh',
+  // Not VS Code's values: Consolas cells are narrower than Thai glyphs, which get squeezed by
+  // rescaleOverlappingGlyphs. Owner decision 2026-12-04, see docs/thai-test-results.md.
+  fontFamily: "'Cascadia Mono', 'Leelawadee UI', Consolas, monospace",
+  fontSize: 16,
+  lineHeight: 1.2,
+  renderer: 'auto',
+  useConptyDll: true,
+  sidebarWidth: 240,
+};
+
+export const DEFAULT_CONFIG: AppConfig = {
+  version: CONFIG_VERSION,
+  groups: [],
+  projects: [],
+  tabs: [],
+  settings: DEFAULT_SETTINGS,
+};
+
+/** VS Code FlowControlConstants. */
+export const FlowControl = {
+  HighWatermarkChars: 100000,
+  LowWatermarkChars: 5000,
+  CharCountAckSize: 5000,
+} as const;
+
+export const IpcChannel = {
+  PtyCreate: 'pty:create',
+  PtyWrite: 'pty:write',
+  PtyResize: 'pty:resize',
+  PtyKill: 'pty:kill',
+  PtyAck: 'pty:ack',
+  PtyData: 'pty:data',
+  PtyExit: 'pty:exit',
+  ConfigLoad: 'config:load',
+  ConfigSave: 'config:save',
+  DialogPickFolder: 'dialog:pickFolder',
+  AppVersions: 'app:versions',
+  FsListDir: 'fs:listDir',
+  FsReadFile: 'fs:readFile',
+  FsWriteFile: 'fs:writeFile',
+  FsWatchDir: 'fs:watchDir',
+  FsUnwatchDir: 'fs:unwatchDir',
+  FsChanged: 'fs:changed',
+  PeacockColor: 'project:peacockColor',
+  PeacockWrite: 'project:setPeacockColor',
+  ShellReveal: 'shell:reveal',
+  GitStatus: 'git:status',
+  GitSync: 'git:sync',
+  GitStage: 'git:stage',
+  GitStageAll: 'git:stageAll',
+  GitUnstage: 'git:unstage',
+  GitCommit: 'git:commit',
+  GitFetch: 'git:fetch',
+  GitPull: 'git:pull',
+  GitPush: 'git:push',
+  GitDiff: 'git:diff',
+  AppSetDirty: 'app:setDirty',
+  ClipboardRead: 'clipboard:readText',
+  ClipboardWrite: 'clipboard:writeText',
+} as const;
+
+export interface DirEntry {
+  name: string;
+  path: string;
+  kind: 'file' | 'dir';
+}
+
+export type ReadFileResult =
+  | { kind: 'text'; content: string; mtimeMs: number }
+  | { kind: 'binary'; size: number }
+  | { kind: 'tooLarge'; size: number };
+
+/** Files larger than this are not opened in the editor. */
+export const MAX_EDIT_BYTES = 5 * 1024 * 1024;
+
+export interface GitFileChange {
+  /** Repo-relative, forward slashes (as git prints it). */
+  path: string;
+  /** For renames: the old path. */
+  origPath?: string;
+  /** Index (staged) status letter, '.' = unchanged. */
+  index: string;
+  /** Working-tree status letter, '.' = unchanged, '?' = untracked. */
+  worktree: string;
+  untracked: boolean;
+  conflicted: boolean;
+}
+
+export interface GitStatus {
+  /** Absolute repository root. */
+  root: string;
+  /** null = detached HEAD. */
+  branch: string | null;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  files: GitFileChange[];
+}
+
+/** Local branch vs its remote, for the sidebar badge (no working-tree scan). */
+export interface GitSync {
+  /** null = detached HEAD. */
+  branch: string | null;
+  /** e.g. "origin/main"; null = the branch has not been published. */
+  upstream: string | null;
+  /** Commits to push. */
+  ahead: number;
+  /** Commits to pull (as of the last fetch; fetched in the background every few minutes). */
+  behind: number;
+  /** The repository has at least one remote. */
+  hasRemote: boolean;
+}
+
+export interface GitResult {
+  ok: boolean;
+  /** git's output (shown to the user on failure). */
+  output: string;
+}
+
+export type GitDiff = { kind: 'text'; original: string; modified: string } | { kind: 'binary' } | { kind: 'tooLarge' };

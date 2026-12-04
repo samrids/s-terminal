@@ -1,0 +1,271 @@
+import { useEffect, useRef } from 'react';
+import type { AppSettings, ShellKind } from '../../shared/types';
+import { createXterm } from '../lib/xterm-setup';
+import type { ActiveRenderer, XtermHandle } from '../lib/xterm-setup';
+import { ackData, attachSession } from '../lib/pty-bus';
+import { registerCwdTracking } from '../lib/cwd-tracking';
+
+export interface TerminalStatus {
+  renderer: ActiveRenderer;
+  cols: number;
+  rows: number;
+  useConptyDll: boolean | undefined;
+  exited: number | undefined;
+}
+
+interface Callbacks {
+  onStatus?: (s: TerminalStatus) => void;
+  /** OSC 0/2 title from the running program. */
+  onTitle?: (title: string) => void;
+  /** The shell started; `cwd` is the directory it actually started in. */
+  onReady?: (cwd: string) => void;
+  onExit?: (exitCode: number) => void;
+  /** The shell reported a new working directory (OSC 9;9 / OSC 7). */
+  onCwd?: (cwd: string) => void;
+}
+
+interface Props extends Callbacks {
+  settings: AppSettings;
+  /** Empty/undefined = the user's home directory. */
+  cwd?: string;
+  shell?: ShellKind;
+  /** Tried when `cwd` no longer exists (e.g. the project root), before falling back to home. */
+  fallbackCwd?: string;
+  /** Typed into the shell once it is ready, e.g. "claude". */
+  startupCommand?: string;
+  visible: boolean;
+  /** Bump to move keyboard focus into this terminal (when visible). */
+  focusToken?: number;
+}
+
+function killQuietly(id: string): void {
+  // The session may already have exited on its own.
+  window.nterm.pty.kill(id).catch(() => undefined);
+}
+
+/**
+ * One xterm + one PTY for the lifetime of the component. Hidden with CSS (never destroyed) when
+ * the tab is not active; refit + focus when it becomes visible again. Unmount = dispose + kill.
+ */
+export function TerminalView(props: Props) {
+  const { settings, cwd, shell, fallbackCwd, startupCommand, visible, focusToken } = props;
+  const { onStatus, onTitle, onReady, onExit, onCwd } = props;
+  const containerRef = useRef<HTMLDivElement>(null);
+  const handleRef = useRef<XtermHandle | undefined>(undefined);
+  const fitRef = useRef<(() => void) | undefined>(undefined);
+  const callbacksRef = useRef<Callbacks>({});
+  const settingsRef = useRef(settings);
+  // cwd/shell only seed the spawn; later prop changes (e.g. the resolved cwd) must not respawn.
+  const spawnRef = useRef({ cwd, shell, fallbackCwd, startupCommand });
+
+  useEffect(() => {
+    callbacksRef.current = { onStatus, onTitle, onReady, onExit, onCwd };
+  }, [onStatus, onTitle, onReady, onExit, onCwd]);
+
+  // Created once on mount; settings changes are applied live below.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) {
+      return;
+    }
+    const handle = createXterm(settingsRef.current);
+    handleRef.current = handle;
+    const { term } = handle;
+    const status: TerminalStatus = {
+      renderer: 'dom',
+      cols: term.cols,
+      rows: term.rows,
+      useConptyDll: undefined,
+      exited: undefined,
+    };
+    const emit = (): void => callbacksRef.current.onStatus?.({ ...status, cols: term.cols, rows: term.rows });
+
+    let disposed = false;
+    let sessionId: string | undefined;
+    let detach: (() => void) | undefined;
+
+    // The startup command (e.g. "claude") is typed only once the shell shows its first prompt.
+    // Typed earlier, PowerShell is still loading the profile / PSReadLine and the text ends up as
+    // a ">>" continuation line instead of running.
+    let pendingStartup = spawnRef.current.startupCommand;
+    let startupFallback: ReturnType<typeof setTimeout> | undefined;
+    const sendStartup = (): void => {
+      if (startupFallback) {
+        clearTimeout(startupFallback);
+        startupFallback = undefined;
+      }
+      if (pendingStartup && sessionId) {
+        const cmd = pendingStartup;
+        pendingStartup = undefined;
+        window.nterm.pty.write(sessionId, `${cmd}\r`);
+      }
+    };
+
+    handle.onRendererChange((r) => {
+      status.renderer = r;
+      emit();
+    });
+    handle.open(container);
+    status.renderer = handle.activeRenderer;
+
+    const doFit = (): void => {
+      if (container.clientWidth === 0 || container.clientHeight === 0) {
+        return;
+      }
+      try {
+        handle.fit.fit();
+      } catch {
+        // Not laid out yet.
+      }
+    };
+    fitRef.current = doFit;
+    doFit();
+
+    term.onResize(({ cols, rows }) => {
+      status.cols = cols;
+      status.rows = rows;
+      emit();
+      if (sessionId) {
+        window.nterm.pty.resize(sessionId, cols, rows);
+      }
+    });
+
+    term.onTitleChange((title) => callbacksRef.current.onTitle?.(title));
+    registerCwdTracking(term, (path) => {
+      callbacksRef.current.onCwd?.(path);
+      // Our prompt hook reports the cwd while drawing the prompt: the shell is ready for input.
+      if (pendingStartup) {
+        setTimeout(sendStartup, 50);
+      }
+    });
+
+    // Copy/paste: Ctrl+Shift+C / Ctrl+Shift+V. Ctrl+C copies only when there is a selection;
+    // otherwise it goes to the PTY as ^C (SIGINT).
+    term.attachCustomKeyEventHandler((ev) => {
+      if (ev.type !== 'keydown') {
+        return true;
+      }
+      const key = ev.key.toLowerCase();
+      if (ev.ctrlKey && !ev.altKey && key === 'c' && (ev.shiftKey || term.hasSelection())) {
+        if (term.hasSelection()) {
+          void window.nterm.clipboard.writeText(term.getSelection());
+          term.clearSelection();
+        }
+        ev.preventDefault();
+        return false;
+      }
+      if (ev.ctrlKey && ev.shiftKey && !ev.altKey && key === 'v') {
+        void window.nterm.clipboard.readText().then((text) => {
+          if (text) {
+            term.paste(text);
+          }
+        });
+        ev.preventDefault();
+        return false;
+      }
+      return true;
+    });
+
+    term.onData((data) => {
+      if (sessionId) {
+        window.nterm.pty.write(sessionId, data);
+      }
+    });
+    term.onBinary((data) => {
+      if (sessionId) {
+        window.nterm.pty.write(sessionId, data);
+      }
+    });
+
+    const spawn = spawnRef.current;
+    const candidates = [spawn.cwd, spawn.fallbackCwd, undefined].filter(
+      (c, i, all) => c !== '' && all.indexOf(c) === i,
+    );
+    const create = async (): Promise<Awaited<ReturnType<typeof window.nterm.pty.create>>> => {
+      let lastError: unknown;
+      for (const c of candidates) {
+        try {
+          return await window.nterm.pty.create({
+            cwd: c,
+            shell: spawn.shell,
+            cols: Math.max(1, term.cols),
+            rows: Math.max(1, term.rows),
+          });
+        } catch (e) {
+          lastError = e;
+          if (c) {
+            term.write(`[33mFolder not found: ${c}[0m
+`);
+          }
+        }
+      }
+      throw lastError;
+    };
+    void create()
+      .then((res) => {
+        if (disposed) {
+          killQuietly(res.sessionId);
+          return;
+        }
+        const id = res.sessionId;
+        sessionId = id;
+        status.useConptyDll = res.useConptyDll;
+        handle.onProcessReady(res.windowsPty, res.useConptyDll, (d) => window.nterm.pty.write(id, d));
+        callbacksRef.current.onReady?.(res.cwd);
+        detach = attachSession(
+          id,
+          (data) => term.write(data, () => ackData(id, data.length)),
+          (code) => {
+            sessionId = undefined;
+            status.exited = code;
+            emit();
+            term.write(`\r\n\x1b[90m[process exited with code ${code}]\x1b[0m\r\n`);
+            callbacksRef.current.onExit?.(code);
+          },
+        );
+        // Sync size in case it changed while spawning.
+        window.nterm.pty.resize(id, term.cols, term.rows);
+        if (pendingStartup) {
+          // Shells without our prompt hook (e.g. WSL) never report a prompt; type it anyway.
+          startupFallback = setTimeout(sendStartup, 8000);
+        }
+        emit();
+      })
+      .catch((e: unknown) => {
+        term.write(`\x1b[31mFailed to start shell: ${String(e)}\x1b[0m\r\n`);
+      });
+
+    const ro = new ResizeObserver(() => doFit());
+    ro.observe(container);
+    emit();
+
+    return () => {
+      disposed = true;
+      if (startupFallback) {
+        clearTimeout(startupFallback);
+      }
+      ro.disconnect();
+      detach?.();
+      if (sessionId) {
+        killQuietly(sessionId);
+      }
+      fitRef.current = undefined;
+      handleRef.current = undefined;
+      handle.dispose();
+    };
+  }, []);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+    handleRef.current?.updateSettings(settings);
+  }, [settings]);
+
+  useEffect(() => {
+    if (visible) {
+      fitRef.current?.();
+      handleRef.current?.term.focus();
+    }
+  }, [visible, focusToken]);
+
+  return <div ref={containerRef} className="terminal-view" style={{ display: visible ? 'block' : 'none' }} />;
+}

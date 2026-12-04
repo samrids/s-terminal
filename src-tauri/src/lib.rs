@@ -1,0 +1,459 @@
+//! n-terminal backend (replaces the Electron main process: src/main/*.ts).
+//! The renderer talks to it only through the commands below (see src/renderer/lib/tauri-api.ts),
+//! and every payload is validated here, as in the Electron build.
+
+mod config;
+mod conpty;
+mod fsvc;
+mod git;
+mod peacock;
+mod pty;
+mod shell;
+mod sys;
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use serde::Serialize;
+use serde_json::Value;
+use tauri::ipc::Channel;
+use tauri::webview::NewWindowResponse;
+use tauri::{Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_opener::OpenerExt;
+
+use config::ConfigStore;
+use fsvc::DirWatchers;
+use pty::{PtyCreateOptions, PtyEvent, PtyManager};
+
+type CmdResult<T> = Result<T, String>;
+
+struct AppState {
+    ptys: Arc<PtyManager>,
+    config: Arc<ConfigStore>,
+    watchers: DirWatchers,
+    dirty: AtomicUsize,
+    close_confirmed: AtomicBool,
+}
+
+impl AppState {
+    fn in_project(&self, p: &str) -> CmdResult<PathBuf> {
+        fsvc::assert_in_project(p, &self.config.project_roots())
+    }
+
+    async fn require_repo(&self, dir: &str) -> CmdResult<PathBuf> {
+        let d = self.in_project(dir)?;
+        git::repo_root(&d).await.ok_or_else(|| "Not a git repository".to_string())
+    }
+}
+
+// ---- PTY ----
+
+#[tauri::command]
+fn pty_subscribe(state: State<'_, AppState>, on_event: Channel<PtyEvent>) {
+    state.ptys.subscribe(on_event);
+}
+
+#[tauri::command]
+async fn pty_create(state: State<'_, AppState>, opts: PtyCreateOptions) -> CmdResult<pty::PtyCreateResult> {
+    let (shell, use_dll) = state.config.settings();
+    let ptys = state.ptys.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || ptys.create(opts, shell, use_dll)).await.map_err(|e| e.to_string())??;
+    smoke(&state.ptys, &result.session_id);
+    Ok(result)
+}
+
+/// Dev-only smoke test (never in a release build):
+///   $env:NTERM_SMOKE = "1"; .\target\debug\n-terminal.exe
+/// Types Thai echo commands into the first PTY so the rendering can be checked.
+fn smoke(ptys: &Arc<PtyManager>, id: &str) {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if !cfg!(debug_assertions) || std::env::var_os("NTERM_SMOKE").is_none() || STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    const SMOKE_COMMAND: &str = "echo สวัสดีครับ ภาษาไทย; echo ที่บ้านทำตัวไม่ถูก; echo ทำงาน ดำน้ำ น้ำ ปั้น ฤๅษี; \
+Write-Host ('ที่บ้านทำตัวไม่ถูก ทำงาน ดำน้ำ สวัสดีครับ ' * 8)\r";
+    let (ptys, id) = (ptys.clone(), id.to_string());
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        ptys.write(&id, SMOKE_COMMAND.to_string());
+    });
+}
+
+#[tauri::command]
+fn pty_write(state: State<'_, AppState>, id: String, data: String) {
+    state.ptys.write(&id, data);
+}
+
+#[tauri::command]
+fn pty_resize(state: State<'_, AppState>, id: String, cols: u32, rows: u32) {
+    if (1..10_000).contains(&cols) && (1..10_000).contains(&rows) {
+        state.ptys.resize(&id, cols, rows);
+    }
+}
+
+#[tauri::command]
+fn pty_ack(state: State<'_, AppState>, id: String, count: usize) {
+    if count > 0 {
+        state.ptys.acknowledge(&id, count);
+    }
+}
+
+#[tauri::command]
+fn pty_kill(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    if !state.ptys.has(&id) {
+        return Err("Unknown sessionId".into());
+    }
+    state.ptys.kill(&id);
+    Ok(())
+}
+
+// ---- Config, dialogs, app ----
+
+#[tauri::command]
+fn config_load(state: State<'_, AppState>) -> Value {
+    state.config.load()
+}
+
+#[tauri::command]
+fn config_save(state: State<'_, AppState>, config: Value) {
+    state.config.save(&config);
+}
+
+#[tauri::command]
+async fn dialog_pick_folder(window: tauri::WebviewWindow) -> Option<String> {
+    let dialog = window.dialog().file().set_parent(&window);
+    tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_folder())
+        .await
+        .ok()
+        .flatten()
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VersionInfo {
+    app: String,
+    tauri: &'static str,
+    webview2: String,
+    windows_build: u32,
+}
+
+#[tauri::command]
+fn app_versions(app: tauri::AppHandle) -> VersionInfo {
+    VersionInfo {
+        app: app.package_info().version.to_string(),
+        tauri: tauri::VERSION,
+        webview2: tauri::webview_version().unwrap_or_else(|_| "unknown".into()),
+        windows_build: sys::windows_build_number(),
+    }
+}
+
+#[tauri::command]
+fn app_set_dirty(state: State<'_, AppState>, count: usize) {
+    state.dirty.store(count, Ordering::SeqCst);
+}
+
+#[tauri::command]
+fn clipboard_read(app: tauri::AppHandle) -> String {
+    app.clipboard().read_text().unwrap_or_default()
+}
+
+#[tauri::command]
+fn clipboard_write(app: tauri::AppHandle, text: String) -> CmdResult<()> {
+    app.clipboard().write_text(text).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn shell_reveal(app: tauri::AppHandle, state: State<'_, AppState>, path: String) -> CmdResult<()> {
+    let p = state.in_project(&path)?;
+    app.opener().reveal_item_in_dir(p).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_external(app: tauri::AppHandle, url: String) -> CmdResult<()> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("Only http(s) links can be opened".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+// ---- Projects (Peacock) ----
+
+#[tauri::command]
+fn project_peacock_color(state: State<'_, AppState>, root: String) -> CmdResult<Option<String>> {
+    Ok(peacock::read_peacock_color(&state.in_project(&root)?))
+}
+
+#[tauri::command]
+fn project_set_peacock_color(state: State<'_, AppState>, root: String, color: Option<String>) -> CmdResult<()> {
+    // Only the root folder of a project in the sidebar, and only a valid hex color (or null).
+    let dir = state.in_project(&root)?;
+    let is_root = state.config.project_roots().iter().any(|r| fsvc::is_within(&dir, Path::new(r)) && fsvc::is_within(Path::new(r), &dir));
+    if !is_root {
+        return Err("Not a project root".into());
+    }
+    if let Some(c) = &color {
+        if peacock::normalize_hex(c).is_none() {
+            return Err("Invalid color".into());
+        }
+    }
+    peacock::write_peacock_color(&dir, color.as_deref())
+}
+
+// ---- Files ----
+
+#[tauri::command]
+async fn fs_list_dir(state: State<'_, AppState>, dir: String) -> CmdResult<Vec<fsvc::DirEntry>> {
+    let d = state.in_project(&dir)?;
+    tauri::async_runtime::spawn_blocking(move || fsvc::list_dir(&d)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn fs_read_file(state: State<'_, AppState>, path: String) -> CmdResult<fsvc::ReadFileResult> {
+    let p = state.in_project(&path)?;
+    tauri::async_runtime::spawn_blocking(move || fsvc::read_text_file(&p)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn fs_write_file(state: State<'_, AppState>, path: String, content: String) -> CmdResult<f64> {
+    if content.len() as u64 > fsvc::MAX_EDIT_BYTES * 4 {
+        return Err("Invalid content".into());
+    }
+    let p = state.in_project(&path)?;
+    tauri::async_runtime::spawn_blocking(move || fsvc::write_text_file(&p, &content)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn fs_watch_dir(state: State<'_, AppState>, dir: String) {
+    if let Ok(d) = state.in_project(&dir) {
+        state.watchers.add(&d);
+    }
+}
+
+#[tauri::command]
+fn fs_unwatch_dir(state: State<'_, AppState>, dir: String) {
+    state.watchers.remove(&dir);
+}
+
+// ---- Git (the renderer names a project folder; the backend finds its repository) ----
+
+#[tauri::command]
+async fn git_status(state: State<'_, AppState>, dir: String) -> CmdResult<Option<git::GitStatus>> {
+    git::status(&state.in_project(&dir)?).await
+}
+
+#[tauri::command]
+async fn git_sync(state: State<'_, AppState>, dir: String) -> CmdResult<Option<git::GitSync>> {
+    Ok(git::sync(&state.in_project(&dir)?).await)
+}
+
+#[tauri::command]
+async fn git_stage(state: State<'_, AppState>, dir: String, paths: Vec<String>) -> CmdResult<git::GitResult> {
+    let root = state.require_repo(&dir).await?;
+    let paths = git::assert_repo_paths(&root, &paths)?;
+    Ok(git::stage(&root, &paths).await)
+}
+
+#[tauri::command]
+async fn git_stage_all(state: State<'_, AppState>, dir: String) -> CmdResult<git::GitResult> {
+    Ok(git::stage_all(&state.require_repo(&dir).await?).await)
+}
+
+#[tauri::command]
+async fn git_unstage(state: State<'_, AppState>, dir: String, paths: Value) -> CmdResult<git::GitResult> {
+    let root = state.require_repo(&dir).await?;
+    if paths.as_str() == Some("all") {
+        return Ok(git::unstage(&root, None).await);
+    }
+    let list: Vec<String> = serde_json::from_value(paths).map_err(|_| "Invalid paths".to_string())?;
+    let list = git::assert_repo_paths(&root, &list)?;
+    Ok(git::unstage(&root, Some(&list)).await)
+}
+
+#[tauri::command]
+async fn git_commit(state: State<'_, AppState>, dir: String, message: String) -> CmdResult<git::GitResult> {
+    if message.trim().is_empty() || message.len() > 100_000 {
+        return Err("Commit message is required".into());
+    }
+    Ok(git::commit(&state.require_repo(&dir).await?, &message).await)
+}
+
+#[tauri::command]
+async fn git_fetch(state: State<'_, AppState>, dir: String) -> CmdResult<git::GitResult> {
+    Ok(git::fetch(&state.require_repo(&dir).await?).await)
+}
+
+#[tauri::command]
+async fn git_pull(state: State<'_, AppState>, dir: String) -> CmdResult<git::GitResult> {
+    Ok(git::pull(&state.require_repo(&dir).await?).await)
+}
+
+#[tauri::command]
+async fn git_push(state: State<'_, AppState>, dir: String) -> CmdResult<git::GitResult> {
+    Ok(git::push(&state.require_repo(&dir).await?).await)
+}
+
+#[tauri::command]
+async fn git_diff(state: State<'_, AppState>, dir: String, path: String, staged: bool) -> CmdResult<git::GitDiff> {
+    let root = state.require_repo(&dir).await?;
+    let rel = git::assert_repo_paths(&root, &[path])?.remove(0);
+    Ok(git::diff(&root, &rel, staged).await)
+}
+
+// ---- App lifecycle ----
+
+fn appdata() -> PathBuf {
+    std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// Our own folder, separate from the Electron n-terminal, so both can run side by side.
+fn config_dir() -> PathBuf {
+    appdata().join("n-terminal-tauri")
+}
+
+/// The Electron n-terminal's folder (app.getPath('userData')); read once to import its projects.
+fn legacy_config_dir() -> PathBuf {
+    appdata().join("n-terminal")
+}
+
+fn is_app_url(url: &tauri::Url) -> bool {
+    match url.scheme() {
+        "tauri" => true,
+        "http" | "https" => matches!(url.host_str(), Some("tauri.localhost") | Some("localhost") | Some("127.0.0.1")),
+        _ => false,
+    }
+}
+
+fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let opener = app.clone();
+    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("n-terminal-tauri")
+        .inner_size(1200.0, 800.0)
+        .min_inner_size(480.0, 300.0)
+        .background_color(tauri::window::Color(0x1e, 0x1e, 0x1e, 0xff))
+        // Browser shortcuts (Ctrl+F, Ctrl+P, Ctrl+R, F5, ...) would swallow keys the shell needs.
+        // Debug builds keep them so F12 / Ctrl+Shift+I open DevTools.
+        .browser_accelerator_keys(cfg!(debug_assertions))
+        .zoom_hotkeys_enabled(false)
+        // Let the page use HTML5 drag and drop (dragging projects into groups).
+        .disable_drag_drop_handler()
+        // Never navigate the app window; open external links in the default browser.
+        .on_navigation(is_app_url)
+        .on_new_window(move |url, _| {
+            if matches!(url.scheme(), "http" | "https") {
+                let _ = opener.opener().open_url(url.as_str(), None::<&str>);
+            }
+            NewWindowResponse::Deny
+        })
+        .build()?;
+
+    // Ask before closing when files have unsaved changes.
+    let w = window.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            let state = w.state::<AppState>();
+            let dirty = state.dirty.load(Ordering::SeqCst);
+            if dirty == 0 || state.close_confirmed.load(Ordering::SeqCst) {
+                return;
+            }
+            api.prevent_close();
+            let w2 = w.clone();
+            w.dialog()
+                .message(format!("{dirty} file(s) have unsaved changes.\n\nYour changes will be lost if you close now."))
+                .title("Unsaved changes")
+                .kind(MessageDialogKind::Warning)
+                .buttons(MessageDialogButtons::OkCancelCustom("Close without saving".into(), "Cancel".into()))
+                .parent(&w)
+                .show(move |close| {
+                    if close {
+                        w2.state::<AppState>().close_confirmed.store(true, Ordering::SeqCst);
+                        let _ = w2.close();
+                    }
+                });
+        }
+    });
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let app = tauri::Builder::default()
+        // Launching n-terminal again brings the existing window forward.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let conpty_dir = app.path().resource_dir().ok().map(|d| d.join("conpty"));
+            let version = app.package_info().version.to_string();
+            let emitter = handle.clone();
+            app.manage(AppState {
+                ptys: Arc::new(PtyManager::new(conpty_dir, version)),
+                config: Arc::new(ConfigStore::new(config_dir(), Some(legacy_config_dir()))),
+                watchers: DirWatchers::new(move |dir, name| {
+                    let _ = emitter.emit("fs:changed", (dir, name));
+                }),
+                dirty: AtomicUsize::new(0),
+                close_confirmed: AtomicBool::new(false),
+            });
+            create_window(&handle)?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            pty_subscribe,
+            pty_create,
+            pty_write,
+            pty_resize,
+            pty_ack,
+            pty_kill,
+            config_load,
+            config_save,
+            dialog_pick_folder,
+            app_versions,
+            app_set_dirty,
+            clipboard_read,
+            clipboard_write,
+            shell_reveal,
+            open_external,
+            project_peacock_color,
+            project_set_peacock_color,
+            fs_list_dir,
+            fs_read_file,
+            fs_write_file,
+            fs_watch_dir,
+            fs_unwatch_dir,
+            git_status,
+            git_sync,
+            git_stage,
+            git_stage_all,
+            git_unstage,
+            git_commit,
+            git_fetch,
+            git_pull,
+            git_push,
+            git_diff,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building n-terminal");
+
+    app.run(|app, event| {
+        // Kill every PTY before quitting so no shells/claude processes are left behind.
+        if let RunEvent::Exit = event {
+            if let Some(state) = app.try_state::<AppState>() {
+                state.ptys.kill_all();
+                state.watchers.dispose_all();
+                state.config.flush("sync");
+            }
+        }
+    });
+}

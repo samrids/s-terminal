@@ -1,0 +1,18 @@
+node_modules/
+out/
+dist/
+reference/
+*.log
+.DS_Store
+*.tsbuildinfo
+
+# Local-only files
+.vscode/
+*.zip
+.env
+.env.*
+
+# Tauri
+src-tauri/target/
+src-tauri/gen/
+src-tauri/conpty/
