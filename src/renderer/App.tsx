@@ -12,6 +12,7 @@ import { TabBar } from './components/TabBar';
 import { TerminalView } from './components/TerminalView';
 import type { TerminalStatus } from './components/TerminalView';
 import { refreshPeacock } from './lib/peacock';
+import { startClaudeEdits, useClaudeEdits } from './store/claude-edits-store';
 import { persistNow, useConfigStore } from './store/config-store';
 import { folderName, tabsOf, useWorkspace } from './store/workspace-store';
 
@@ -39,6 +40,7 @@ export function App() {
   const [dragWidth, setDragWidth] = useState<number | undefined>();
 
   useEffect(() => {
+    startClaudeEdits();
     void load().then(() => {
       useWorkspace.getState().hydrate(useConfigStore.getState().config);
       void refreshPeacock();
@@ -77,6 +79,7 @@ export function App() {
         return;
       }
       useWorkspace.getState().closeTab(id);
+      useClaudeEdits.getState().unregister(id);
       setStatuses((s) => {
         const next = { ...s };
         delete next[id];
@@ -270,6 +273,14 @@ export function App() {
             ws.openFile(projectId, path);
             refocus();
           }}
+          onOpenClaudeDiff={(tabId, path, label) => {
+            const tab = ws.tabs.find((t) => t.id === tabId);
+            const session = useClaudeEdits.getState().tabSession[tabId];
+            if (tab && session) {
+              ws.openClaudeDiff(tab.projectId, session, path, label);
+              refocus();
+            }
+          }}
           activeFilePath={activeTab?.kind === 'file' ? activeTab.filePath : undefined}
         />
       )}
@@ -309,13 +320,14 @@ export function App() {
             .filter((tab) => tab.started && tab.kind === 'diff' && tab.diff && tab.filePath)
             .map((tab) => {
               const project = ws.projects.find((p) => p.id === tab.projectId);
-              return project && tab.diff ? (
+              return tab.diff && (project || tab.diff.claudeSession) ? (
                 <DiffView
                   key={tab.id}
-                  projectDir={project.path}
+                  projectDir={project?.path ?? ''}
                   filePath={tab.filePath ?? ''}
                   relPath={tab.diff.relPath}
                   staged={tab.diff.staged}
+                  claudeSession={tab.diff.claudeSession}
                   settings={settings}
                   visible={tab.id === ws.activeTabId}
                   focusToken={focusToken}
@@ -337,7 +349,8 @@ export function App() {
                   visible={tab.id === ws.activeTabId}
                   focusToken={focusToken}
                   onStatus={(s) => setStatuses((prev) => ({ ...prev, [tab.id]: s }))}
-                  onReady={(cwd) => {
+                  onReady={(cwd, sessionId) => {
+                    useClaudeEdits.getState().register(tab.id, sessionId);
                     ws.setCwd(tab.id, cwd);
                     if (!tab.cwd) {
                       ws.setAutoTitle(tab.id, folderName(cwd));

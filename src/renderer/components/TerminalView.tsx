@@ -18,7 +18,7 @@ interface Callbacks {
   /** OSC 0/2 title from the running program. */
   onTitle?: (title: string) => void;
   /** The shell started; `cwd` is the directory it actually started in. */
-  onReady?: (cwd: string) => void;
+  onReady?: (cwd: string, sessionId: string) => void;
   onExit?: (exitCode: number) => void;
   /** The shell reported a new working directory (OSC 9;9 / OSC 7). */
   onCwd?: (cwd: string) => void;
@@ -211,7 +211,7 @@ export function TerminalView(props: Props) {
         sessionId = id;
         status.useConptyDll = res.useConptyDll;
         handle.onProcessReady(res.windowsPty, res.useConptyDll, (d) => window.nterm.pty.write(id, d));
-        callbacksRef.current.onReady?.(res.cwd);
+        callbacksRef.current.onReady?.(res.cwd, id);
         detach = attachSession(
           id,
           (data) => term.write(data, () => ackData(id, data.length)),

@@ -6,6 +6,7 @@ import type { Tab } from '../store/workspace-store';
 import { EditableTitle } from './EditableTitle';
 import { FileIcon } from './FileIcon';
 import { basename } from '../lib/fs-watch';
+import { useClaudeEdits } from '../store/claude-edits-store';
 
 interface Props {
   /** Tabs of the active project (or of Ungrouped). */
@@ -24,12 +25,15 @@ interface Props {
 
 export function TabBar({ tabs, projects, peacock, activeId, onColorMenu, onActivate, onClose, onRename, onNew, onOpenClaude }: Props) {
   const [editingId, setEditingId] = useState<string | undefined>();
+  const claudeEdits = useClaudeEdits((s) => s.byTab);
 
   return (
     <div className="tab-bar" role="tablist">
       {tabs.map((tab) => {
         const active = tab.id === activeId;
         const color = effectiveColor(tab, projects, peacock);
+        // The file Claude is editing in this terminal right now (like Copilot's edit indicator).
+        const claudeFile = claudeEdits[tab.id]?.editing.at(-1);
         return (
           <div
             key={tab.id}
@@ -72,6 +76,12 @@ export function TabBar({ tabs, projects, peacock, activeId, onColorMenu, onActiv
                 onActivate(tab.id);
               }}
             />
+            {claudeFile && (
+              <span className="tab-claude-edit" title={`Claude is editing ${claudeFile}`}>
+                <span className="claude-pulse" />
+                {basename(claudeFile)}
+              </span>
+            )}
             <button
               className="tab-close"
               title={tab.dirty ? 'Unsaved changes — close (Ctrl+W)' : 'Close (Ctrl+W)'}

@@ -16,6 +16,7 @@ use parking_lot::{Condvar, Mutex};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 
+use crate::claude_hook;
 use crate::conpty::{self, ConPty};
 use crate::shell::{self, ShellKind};
 use crate::sys;
@@ -103,6 +104,8 @@ pub struct PtyManager {
     sink: Arc<Mutex<Sink>>,
     conpty_dir: Option<PathBuf>,
     app_version: String,
+    /// Named pipe of the Claude Code edit hook (passed to shells as NTERM_HOOK_PIPE).
+    hook_pipe: Option<String>,
 }
 
 static LAST_KILL_OR_START: Mutex<Option<Instant>> = Mutex::new(None);
@@ -173,8 +176,8 @@ impl Utf8Stream {
 }
 
 impl PtyManager {
-    pub fn new(conpty_dir: Option<PathBuf>, app_version: String) -> Self {
-        Self { sessions: Mutex::new(HashMap::new()), sink: Arc::new(Mutex::new(Sink::default())), conpty_dir, app_version }
+    pub fn new(conpty_dir: Option<PathBuf>, app_version: String, hook_pipe: Option<String>) -> Self {
+        Self { sessions: Mutex::new(HashMap::new()), sink: Arc::new(Mutex::new(Sink::default())), conpty_dir, app_version, hook_pipe }
     }
 
     pub fn subscribe(&self, channel: Channel<PtyEvent>) {
@@ -216,14 +219,21 @@ impl PtyManager {
         }
         let kind = opts.shell.unwrap_or(default_shell);
         let exe = shell::resolve_shell(kind);
-        let launch = shell::launch(kind, &exe, shell::build_env(&sys::user_locale(), &self.app_version));
+        let id = uuid::Uuid::new_v4().to_string();
+        let mut env = shell::build_env(&sys::user_locale(), &self.app_version);
+        // Lets the Claude Code hook (claude_hook.rs) tell the app which terminal is editing.
+        env.retain(|(k, _)| !k.eq_ignore_ascii_case(claude_hook::ENV_SESSION) && !k.eq_ignore_ascii_case(claude_hook::ENV_PIPE));
+        if let Some(pipe) = &self.hook_pipe {
+            env.push((claude_hook::ENV_SESSION.into(), id.clone()));
+            env.push((claude_hook::ENV_PIPE.into(), pipe.clone()));
+        }
+        let launch = shell::launch(kind, &exe, env);
 
         let use_conpty_dll = use_conpty_dll_setting;
         let api = conpty::api(use_conpty_dll, self.conpty_dir.as_deref())?;
         throttle_kill_spawn(use_conpty_dll);
         let spawned = ConPty::spawn(api, &exe, &launch.args, &cwd, &launch.env, opts.cols as i16, opts.rows as i16)?;
 
-        let id = uuid::Uuid::new_v4().to_string();
         let (input_tx, input_rx) = mpsc::channel::<String>();
         let (batch_tx, batch_rx) = mpsc::channel::<Batch>();
         let session = Arc::new(Session {

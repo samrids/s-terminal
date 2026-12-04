@@ -2,6 +2,7 @@
 //! The renderer talks to it only through the commands below (see src/renderer/lib/tauri-api.ts),
 //! and every payload is validated here, as in the Electron build.
 
+mod claude_hook;
 mod config;
 mod conpty;
 mod fsvc;
@@ -24,6 +25,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
+use claude_hook::EditTracker;
 use config::ConfigStore;
 use fsvc::DirWatchers;
 use pty::{PtyCreateOptions, PtyEvent, PtyManager};
@@ -36,6 +38,7 @@ struct AppState {
     watchers: DirWatchers,
     dirty: AtomicUsize,
     close_confirmed: AtomicBool,
+    edits: Arc<EditTracker>,
 }
 
 impl AppState {
@@ -304,6 +307,67 @@ async fn git_diff(state: State<'_, AppState>, dir: String, path: String, staged:
     Ok(git::diff(&root, &rel, staged).await)
 }
 
+// ---- Claude Code edits (see claude_hook.rs) ----
+
+#[tauri::command]
+async fn claude_edit_diff(state: State<'_, AppState>, session_id: String, path: String) -> CmdResult<git::GitDiff> {
+    let edits = state.edits.clone();
+    tauri::async_runtime::spawn_blocking(move || edits.diff(&session_id, &path)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn claude_edit_forget(state: State<'_, AppState>, session_id: String, path: Option<String>) {
+    state.edits.forget(&session_id, path.as_deref());
+}
+
+/// Entry point of `n-terminal-tauri.exe --claude-hook` (called from main before any Tauri setup).
+pub fn claude_hook_main() -> i32 {
+    claude_hook::hook_main()
+}
+
+/// Receives the hook's messages: keeps a copy of a file before Claude's first edit of it, then
+/// tells the renderer which terminal is editing which file.
+fn start_claude_hook(handle: &tauri::AppHandle, ptys: Arc<PtyManager>, edits: Arc<EditTracker>, pipe: String) {
+    let emitter = handle.clone();
+    claude_hook::start_server(pipe, move |msg| {
+        if !ptys.has(&msg.session) {
+            return;
+        }
+        let path = msg.path.as_deref().and_then(|p| claude_hook::resolve_path(p, msg.cwd.as_deref()));
+        let phase = match msg.event.as_str() {
+            "PreToolUse" => "pre",
+            "PostToolUse" => "post",
+            // A new prompt also ends any edit still shown (denied permission, Esc / Ctrl+C).
+            "Stop" | "UserPromptSubmit" => "stop",
+            _ => return,
+        };
+        if phase != "stop" && path.is_none() {
+            return;
+        }
+        if let (Some(p), "pre") = (&path, phase) {
+            edits.snapshot(&msg.session, p);
+        }
+        let _ = emitter.emit(
+            "claude:edit",
+            claude_hook::EditEvent {
+                session_id: msg.session,
+                phase,
+                tool: msg.tool,
+                path: path.map(|p| p.to_string_lossy().into_owned()),
+            },
+        );
+    });
+    // Add/update our entries in ~/.claude/settings.json (owner decision 2026-12-04).
+    std::thread::spawn(|| match std::env::current_exe() {
+        Ok(exe) => match claude_hook::install(&exe) {
+            Ok(true) => eprintln!("claude hook: installed in Claude Code settings"),
+            Ok(false) => {}
+            Err(e) => eprintln!("claude hook: {e}"),
+        },
+        Err(e) => eprintln!("claude hook: {e}"),
+    });
+}
+
 // ---- App lifecycle ----
 
 fn appdata() -> PathBuf {
@@ -397,14 +461,19 @@ pub fn run() {
             let conpty_dir = app.path().resource_dir().ok().map(|d| d.join("conpty"));
             let version = app.package_info().version.to_string();
             let emitter = handle.clone();
+            let pipe = claude_hook::pipe_name();
+            let ptys = Arc::new(PtyManager::new(conpty_dir, version, Some(pipe.clone())));
+            let edits = Arc::new(EditTracker::default());
+            start_claude_hook(&handle, ptys.clone(), edits.clone(), pipe);
             app.manage(AppState {
-                ptys: Arc::new(PtyManager::new(conpty_dir, version)),
+                ptys,
                 config: Arc::new(ConfigStore::new(config_dir(), Some(legacy_config_dir()))),
                 watchers: DirWatchers::new(move |dir, name| {
                     let _ = emitter.emit("fs:changed", (dir, name));
                 }),
                 dirty: AtomicUsize::new(0),
                 close_confirmed: AtomicBool::new(false),
+                edits,
             });
             create_window(&handle)?;
             Ok(())
@@ -442,6 +511,8 @@ pub fn run() {
             git_pull,
             git_push,
             git_diff,
+            claude_edit_diff,
+            claude_edit_forget,
         ])
         .build(tauri::generate_context!())
         .expect("error while building n-terminal");

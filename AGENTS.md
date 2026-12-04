@@ -58,6 +58,7 @@ src-tauri/               # Rust backend (replaces the Electron main process + pr
   src/fsvc.rs            # list/read/write files + folder watchers, limited to project folders
   src/git.rs             # git status/stage/commit/fetch/pull/push/diff via the git CLI
   src/peacock.rs         # read/write "peacock.color" in .vscode/settings.json (JSONC)
+  src/claude_hook.rs     # Claude Code edit hook: `--claude-hook` mode, named pipe, "before" copies, hook install
   tauri.conf.json        # window-less config, CSP, bundle (conpty resources)
 src/
   renderer/
@@ -85,6 +86,7 @@ src/
 - The renderer talks to the PTY only through `window.nterm` (`src/renderer/lib/tauri-api.ts`)
 - Validate every command payload in Rust (sessionId must exist, cwd must be a real directory)
 - File IPC (`fs.*`) only touches paths inside a project folder that is in the sidebar (`assertInProject`)
+- Claude edit hook: the pipe (`\\.\pipe\n-terminal-tauri-<pid>-<random>`) rejects remote clients and keeps the default DACL (only this user can write). Messages are small (no file content); only sessions that exist are accepted. `claude_edit_diff` serves only files a hook reported for that session, so the renderer cannot use it to read other files. The hook never prints and always exits 0.
 - Git IPC takes a project folder (checked with `assertInProject`); main finds the repository itself. File paths must be repo-relative, inside the repo, not start with `-`, and are always passed after `--`. Git runs with `execFile` (never a shell) and `GIT_TERMINAL_PROMPT=0`.
 
 ### IPC contract
@@ -263,6 +265,7 @@ Bump `version` and write a migration whenever the schema changes.
 - **Reveal in File Explorer**: in the right-click menu of the file tree and of changed files.
 - **Sidebar width**: drag the sidebar's right edge (160–640 px, saved in settings); double-click the edge to reset to 240 px.
 - **Project groups** (owner decision, 2026-12-04): the "new group" button in the sidebar header creates a named group (starts in rename mode). Drag a project onto a group header to move it in (at the end), onto another project to go right before it (upper half) or after it (lower half) in that project's group, or onto the "take it out of the group" zone shown while dragging. Right-clicking a project opens its menu: Change color…, Add/Move to group "X" (to the end of that group; a collapsed group expands), Add to a new group…, Remove from group, Rename, Remove from sidebar (owner request, 2026-12-04). Groups can be dragged to reorder, renamed (double-click), colored (right-click: same picker; the color tints the header and the rail along its projects, and is saved in our config, not Peacock), collapsed, and deleted (×: its projects stay in the sidebar, ungrouped). Groups are listed first, then projects not in a group.
+- **Claude edits** (owner decision, 2026-12-04; like Copilot's "editing file" indicator in VS Code): on start the app adds PreToolUse/PostToolUse (matcher `Edit|MultiEdit|Write|NotebookEdit`), Stop and UserPromptSubmit hooks to Claude Code's user settings (`~/.claude/settings.json`, or `$CLAUDE_CONFIG_DIR`), running this exe with `--claude-hook`; other settings and the user's own hooks are kept, a backup is written the first time, and our entries are updated when the exe moves. Terminals get `NTERM_SESSION_ID` and `NTERM_HOOK_PIPE`; outside the app the hook is a no-op. PreToolUse waits until the app has kept a copy of the file, then the terminal's tab shows a pill with the file being edited (also while Claude asks permission; cleared by PostToolUse, Stop, or the next prompt, which covers a denied permission or an interrupt). The sidebar lists the files Claude changed under that terminal (× clears the list) and the file tree marks them (folders too). Clicking a file opens a read-only diff tab "before Claude's first edit in this terminal → now"; nothing opens on its own (owner choice). Copies live in memory only and are dropped when the list is cleared or the tab closes.
 - **App menu** (owner decision, 2026-12-04): the ☰ button at the top right opens a dropdown. Today it holds "About n-terminal" (app version, credit "Created by Atchari Wacheesat", runtime versions); Settings goes here when it is built.
 
 ### Keyboard shortcuts

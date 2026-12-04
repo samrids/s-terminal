@@ -4,12 +4,14 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { NTermApi, Unsubscribe } from '../../shared/api';
+import type { ClaudeEditEvent } from '../../shared/types';
 
 type PtyEvent = { kind: 'data'; id: string; data: string } | { kind: 'exit'; id: string; code: number };
 
 const dataListeners = new Set<(id: string, data: string) => void>();
 const exitListeners = new Set<(id: string, code: number) => void>();
 const fsListeners = new Set<(dir: string, name: string | null) => void>();
+const claudeListeners = new Set<(e: ClaudeEditEvent) => void>();
 
 // One ordered channel for all PTY output and exits.
 const ptyChannel = new Channel<PtyEvent>();
@@ -25,6 +27,10 @@ void invoke('pty_subscribe', { onEvent: ptyChannel });
 void listen<[string, string | null]>('fs:changed', (e) => {
   const [dir, name] = e.payload;
   fsListeners.forEach((cb) => cb(dir, name));
+});
+
+void listen<ClaudeEditEvent>('claude:edit', (e) => {
+  claudeListeners.forEach((cb) => cb(e.payload));
 });
 
 const subscribe = <T>(set: Set<T>, cb: T): Unsubscribe => {
@@ -110,6 +116,11 @@ const api: NTermApi = {
     watchDir: (dir) => fire('fs_watch_dir', { dir }),
     unwatchDir: (dir) => fire('fs_unwatch_dir', { dir }),
     onChanged: (cb) => subscribe(fsListeners, cb),
+  },
+  claude: {
+    onEdit: (cb) => subscribe(claudeListeners, cb),
+    diff: (sessionId, path) => invoke('claude_edit_diff', { sessionId, path }),
+    forget: (sessionId, path) => fire('claude_edit_forget', { sessionId, path: path ?? null }),
   },
   clipboard: {
     readText: () => invoke('clipboard_read'),

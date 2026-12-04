@@ -1470,3 +1470,144 @@ body,
   margin: 4px 6px;
   background: #454545;
 }
+/* ---- Claude Code edits (claude-edits-store.ts): like Copilot's "editing file" indicator ---- */
+
+.claude-pulse {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d97757;
+  flex-shrink: 0;
+  animation: claude-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes claude-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.7);
+  }
+}
+
+.tab-claude-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 120px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: rgba(217, 119, 87, 0.18);
+  color: #f0a58a;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 1;
+}
+
+.claude-edits {
+  padding: 0 0 2px;
+}
+
+.claude-edits-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 4px 0 36px;
+  color: #d98a6f;
+  font-size: 11px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.claude-edits-header:hover {
+  background: #232323;
+}
+
+.claude-edits-chevron {
+  width: 10px;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.claude-edits-title {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claude-edits-clear {
+  visibility: hidden;
+}
+
+.claude-edits-header:hover .claude-edits-clear {
+  visibility: visible;
+}
+
+.claude-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px 0 50px;
+  color: #c5c5c5;
+  font-size: 11.5px;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.claude-edit-row:hover {
+  background: #2a2d2e;
+}
+
+.claude-edit-row.editing .claude-edit-name {
+  color: #f0a58a;
+}
+
+.claude-edit-name {
+  flex-shrink: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.claude-edit-dir {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 10.5px;
+  direction: rtl;
+  text-align: left;
+}
+
+.claude-edit-count {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.tree-claude {
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: #d97757;
+  flex-shrink: 0;
+}
+
+.tree-claude.editing {
+  animation: claude-pulse 1.1s ease-in-out infinite;
+}

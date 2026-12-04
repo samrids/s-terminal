@@ -18,6 +18,8 @@ interface Props {
   relPath: string;
   /** true = HEAD -> index, false = index -> working tree. */
   staged: boolean;
+  /** Set: compare the file before Claude's first edit in this terminal session with the file now. */
+  claudeSession?: string;
   settings: AppSettings;
   visible: boolean;
   focusToken?: number;
@@ -26,7 +28,7 @@ interface Props {
 type State = { kind: 'loading' } | { kind: 'binary' | 'tooLarge' } | { kind: 'error'; message: string } | { kind: 'text' };
 
 /** Read-only side-by-side diff of one file (VS Code's "Open Changes"). */
-export function DiffView({ projectDir, filePath, relPath, staged, settings, visible, focusToken }: Props) {
+export function DiffView({ projectDir, filePath, relPath, staged, claudeSession, settings, visible, focusToken }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<MergeView | undefined>(undefined);
   const lastRef = useRef<{ original: string; modified: string } | undefined>(undefined);
@@ -36,7 +38,9 @@ export function DiffView({ projectDir, filePath, relPath, staged, settings, visi
   const load = useCallback(async () => {
     let diff;
     try {
-      diff = await window.nterm.git.diff(projectDir, relPath, staged);
+      diff = claudeSession
+        ? await window.nterm.claude.diff(claudeSession, filePath)
+        : await window.nterm.git.diff(projectDir, relPath, staged);
     } catch (e) {
       setState({ kind: 'error', message: String(e) });
       return;
@@ -76,7 +80,7 @@ export function DiffView({ projectDir, filePath, relPath, staged, settings, visi
     });
     setIdentical(diff.original === diff.modified);
     setState({ kind: 'text' });
-  }, [projectDir, relPath, staged, filePath]);
+  }, [projectDir, relPath, staged, filePath, claudeSession]);
 
   useEffect(() => {
     // Load asynchronously (state is only set once git answers).
@@ -111,9 +115,9 @@ export function DiffView({ projectDir, filePath, relPath, staged, settings, visi
   return (
     <div className="file-view diff-view" style={style}>
       <div className="diff-header">
-        <span className="diff-side">{staged ? 'HEAD' : 'Index'}</span>
+        <span className="diff-side">{claudeSession ? 'Before Claude' : staged ? 'HEAD' : 'Index'}</span>
         <span className="diff-path">{relPath}</span>
-        <span className="diff-side">{staged ? 'Index (staged)' : 'Working tree'}</span>
+        <span className="diff-side">{claudeSession ? 'Now' : staged ? 'Index (staged)' : 'Working tree'}</span>
       </div>
       {identical && state.kind === 'text' && <div className="file-banner warn"><span>No changes in this view.</span></div>}
       {state.kind !== 'text' && (

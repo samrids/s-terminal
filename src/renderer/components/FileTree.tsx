@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { DirEntry } from '../../shared/types';
 import { watchDir } from '../lib/fs-watch';
+import { useClaudeFileMarks } from '../store/claude-edits-store';
 import { ContextMenu } from './ContextMenu';
 import { FileIcon, FolderIcon } from './FileIcon';
 
@@ -16,12 +17,29 @@ interface DirProps {
   expanded: Set<string>;
   toggle(path: string): void;
   activeKey: string | undefined;
+  /** Files Claude is editing / has edited (lowercased path). */
+  marks: Map<string, 'editing' | 'edited'>;
   onOpenFile(path: string): void;
   onMenu(entry: DirEntry, x: number, y: number): void;
 }
 
+/** A folder shows a dot when Claude edited something inside it. */
+function dirMark(marks: Map<string, 'editing' | 'edited'>, dir: string): 'editing' | 'edited' | undefined {
+  const prefix = `${dir.toLowerCase().replace(/[\\/]+$/, '')}\\`;
+  let found: 'editing' | 'edited' | undefined;
+  for (const [p, m] of marks) {
+    if (p.startsWith(prefix)) {
+      if (m === 'editing') {
+        return m;
+      }
+      found = m;
+    }
+  }
+  return found;
+}
+
 /** One folder's entries. Loaded when shown and re-listed whenever the folder changes on disk. */
-function DirChildren({ dir, depth, expanded, toggle, activeKey, onOpenFile, onMenu }: DirProps) {
+function DirChildren({ dir, depth, expanded, toggle, activeKey, marks, onOpenFile, onMenu }: DirProps) {
   const [entries, setEntries] = useState<DirEntry[] | undefined>();
   const [error, setError] = useState<string | undefined>();
 
@@ -77,6 +95,7 @@ function DirChildren({ dir, depth, expanded, toggle, activeKey, onOpenFile, onMe
       {entries.map((e) => {
         const open = e.kind === 'dir' && expanded.has(e.path.toLowerCase());
         const active = e.kind === 'file' && e.path.toLowerCase() === activeKey;
+        const mark = e.kind === 'file' ? marks.get(e.path.toLowerCase()) : dirMark(marks, e.path);
         return (
           <div key={e.path}>
             <div
@@ -93,6 +112,12 @@ function DirChildren({ dir, depth, expanded, toggle, activeKey, onOpenFile, onMe
               <span className="tree-twisty">{e.kind === 'dir' ? (open ? '▾' : '▸') : ''}</span>
               {e.kind === 'dir' ? <FolderIcon name={e.name} open={open} /> : <FileIcon name={e.name} />}
               <span className="tree-name">{e.name}</span>
+              {mark && (
+                <span
+                  className={`tree-claude ${mark}`}
+                  title={mark === 'editing' ? 'Claude is editing this' : 'Changed by Claude'}
+                />
+              )}
             </div>
             {open && (
               <DirChildren
@@ -101,6 +126,7 @@ function DirChildren({ dir, depth, expanded, toggle, activeKey, onOpenFile, onMe
                 expanded={expanded}
                 toggle={toggle}
                 activeKey={activeKey}
+                marks={marks}
                 onOpenFile={onOpenFile}
                 onMenu={onMenu}
               />
@@ -125,6 +151,7 @@ export function FileTree({ root, activeFilePath, onOpenFile }: Props) {
   const [menu, setMenu] = useState<{ entry: DirEntry; x: number; y: number } | undefined>();
   const closeMenu = useCallback(() => setMenu(undefined), []);
   const onMenu = useCallback((entry: DirEntry, x: number, y: number) => setMenu({ entry, x, y }), []);
+  const marks = useClaudeFileMarks();
   const toggle = useCallback((path: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -146,6 +173,7 @@ export function FileTree({ root, activeFilePath, onOpenFile }: Props) {
         expanded={expanded}
         toggle={toggle}
         activeKey={activeFilePath?.toLowerCase()}
+        marks={marks}
         onOpenFile={onOpenFile}
         onMenu={onMenu}
       />

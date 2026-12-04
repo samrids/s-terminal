@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { DragEvent } from 'react';
 import type { Project, ProjectGroup } from '../../shared/types';
 import { colorStyle } from '../lib/color-style';
@@ -6,6 +6,7 @@ import { useFadingScrollbar } from '../lib/use-fading-scrollbar';
 import { describeSync, useGitSyncPolling, useProjectSync } from '../store/git-sync-store';
 import { effectiveColor, projectColor, samePath, tabsOf } from '../store/workspace-store';
 import type { Tab } from '../store/workspace-store';
+import { ClaudeEdits } from './ClaudeEdits';
 import { ContextMenu } from './ContextMenu';
 import type { MenuItem } from './ContextMenu';
 import { EditableTitle } from './EditableTitle';
@@ -45,6 +46,8 @@ interface Props {
   onToggleGit(projectId: string): void;
   onOpenDiff(projectId: string, repoRoot: string, relPath: string, staged: boolean): void;
   onOpenFile(projectId: string, path: string): void;
+  /** Open what Claude changed in a file (from a terminal's "Claude changed" list). */
+  onOpenClaudeDiff(tabId: string, path: string, label: string): void;
   /** Path of the file in the active tab (highlighted in the tree). */
   activeFilePath: string | undefined;
 }
@@ -155,8 +158,9 @@ export function Sidebar(props: Props) {
   const [dropTarget, setDropTarget] = useState<string | undefined>();
   /** Right-click menu of a project. */
   const [menu, setMenu] = useState<{ projectId: string; x: number; y: number } | undefined>();
-  // Files live in the tree and the tab bar; the sidebar lists terminals only.
-  const terminalsOf = (projectId: string | null): Tab[] => tabsOf(tabs, projectId).filter((t) => t.kind !== 'file');
+  // Files and diffs live in the tree and the tab bar; the sidebar lists terminals only.
+  const terminalsOf = (projectId: string | null): Tab[] =>
+    tabsOf(tabs, projectId).filter((t) => t.kind !== 'file' && t.kind !== 'diff');
   const ungrouped = terminalsOf(null);
   const groupIds = new Set(groups.map((g) => g.id));
   const projectsIn = (groupId: string | null): Project[] =>
@@ -171,8 +175,8 @@ export function Sidebar(props: Props) {
     const where = rel && rel.toLowerCase() !== tab.title.toLowerCase() ? rel : '';
     const color = effectiveColor(tab, projects, peacock);
     return (
+      <Fragment key={tab.id}>
       <div
-        key={tab.id}
         className={`side-tab${tab.id === activeTabId ? ' active' : ''}${color ? ' colored' : ''}`}
         style={colorStyle(color)}
         onContextMenu={(e) => {
@@ -207,6 +211,8 @@ export function Sidebar(props: Props) {
           ×
         </button>
       </div>
+      <ClaudeEdits tabId={tab.id} root={root} onOpenDiff={props.onOpenClaudeDiff} />
+      </Fragment>
     );
   };
 

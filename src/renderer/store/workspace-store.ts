@@ -11,8 +11,12 @@ export interface Tab extends TabState {
   started: boolean;
   /** File tabs: the editor has unsaved changes. */
   dirty: boolean;
-  /** Diff tabs: what to compare (repo-relative path; staged = HEAD->index, else index->working tree). */
-  diff?: { relPath: string; staged: boolean };
+  /**
+   * Diff tabs: what to compare (repo-relative path; staged = HEAD->index, else index->working tree).
+   * With claudeSession: the file before Claude's first edit in that terminal -> the file now
+   * (relPath is then only a label).
+   */
+  diff?: { relPath: string; staged: boolean; claudeSession?: string };
 }
 
 export const isFileTab = (t: Tab): boolean => t.kind === 'file';
@@ -86,6 +90,8 @@ interface WorkspaceState {
   toggleGit(projectId: string): void;
   /** Open (or focus) the diff of one changed file. */
   openDiff(projectId: string | null, repoRoot: string, relPath: string, staged: boolean): string;
+  /** Open (or focus) what Claude changed in a file: before its first edit in that terminal -> now. */
+  openClaudeDiff(projectId: string | null, sessionId: string, filePath: string, label: string): string;
   setPeacock(colors: Record<string, string>): void;
   /** undefined = no color (a tab then shows its project's color). */
   setProjectColor(id: string, color: string | undefined): void;
@@ -500,7 +506,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   openDiff(projectId, repoRoot, relPath, staged) {
     const existing = get().tabs.find(
-      (t) => t.kind === 'diff' && t.diff?.relPath === relPath && t.diff.staged === staged && t.projectId === projectId,
+      (t) =>
+        t.kind === 'diff' &&
+        !t.diff?.claudeSession &&
+        t.diff?.relPath === relPath &&
+        t.diff.staged === staged &&
+        t.projectId === projectId,
     );
     if (existing) {
       get().activate(existing.id);
@@ -523,6 +534,39 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       shell: defaultShell,
       pinned: false,
       order: group.length > 0 ? Math.max(...group.map((t) => t.order)) + 1 : 0,
+      started: false,
+      dirty: false,
+    };
+    set({ tabs: [...tabs, tab] });
+    get().activate(tab.id);
+    return tab.id;
+  },
+
+  openClaudeDiff(projectId, sessionId, filePath, label) {
+    const lower = filePath.toLowerCase();
+    const existing = get().tabs.find(
+      (t) => t.kind === 'diff' && t.diff?.claudeSession === sessionId && t.filePath?.toLowerCase() === lower,
+    );
+    if (existing) {
+      get().activate(existing.id);
+      return existing.id;
+    }
+    const { tabs, defaultShell } = get();
+    const group = tabsOf(tabs, projectId);
+    const title = `${basename(filePath)} (Claude)`;
+    const tab: Tab = {
+      id: crypto.randomUUID(),
+      kind: 'diff',
+      filePath,
+      diff: { relPath: label, staged: false, claudeSession: sessionId },
+      projectId,
+      title,
+      renamed: false,
+      autoTitle: title,
+      cwd: dirname(filePath),
+      shell: defaultShell,
+      pinned: false,
+      order: group.length > 0 ? Math.max(...group.map((x) => x.order)) + 1 : 0,
       started: false,
       dirty: false,
     };

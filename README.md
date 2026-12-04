@@ -34,6 +34,11 @@ See [`docs/vscode-terminal-notes.md`](docs/vscode-terminal-notes.md) and [`docs/
 - **Files**: browse a project's working tree and open files in tabs for quick edits (e.g. `.env`), with live reload when a
   file changes on disk.
 - **Source control**: branch, ahead/behind, stage/unstage, commit, fetch/pull/push and side-by-side diffs per project (uses the `git` CLI).
+- **See what Claude is editing** (like Copilot in VS Code): the terminal's tab shows the file Claude is editing right now,
+  the sidebar lists the files it changed in that terminal, and the file tree marks them. Click a file to see what Claude
+  changed (the file before Claude's first edit of it vs. now). This uses a Claude Code hook that the app adds to
+  `~/.claude/settings.json` on start (a backup is kept as `settings.json.n-terminal-tauri.bak`); the hook does nothing
+  when Claude runs outside the app.
 
 ## Requirements
 

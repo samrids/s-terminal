@@ -234,4 +234,18 @@ export interface GitResult {
   output: string;
 }
 
+/** From the Claude Code hook (src-tauri/src/claude_hook.rs), event "claude:edit". */
+export interface ClaudeEditEvent {
+  /** PTY session of the terminal Claude runs in. */
+  sessionId: string;
+  /**
+   * pre = about to edit (or waiting for permission), post = edited,
+   * stop = Claude finished its turn or the user sent a new prompt (nothing is being edited).
+   */
+  phase: 'pre' | 'post' | 'stop';
+  tool: string | null;
+  /** Absolute path (null for stop). */
+  path: string | null;
+}
+
 export type GitDiff = { kind: 'text'; original: string; modified: string } | { kind: 'binary' } | { kind: 'tooLarge' };

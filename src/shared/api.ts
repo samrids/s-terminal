@@ -1,5 +1,6 @@
 import type {
   AppConfig,
+  ClaudeEditEvent,
   DirEntry,
   GitDiff,
   GitResult,
@@ -75,6 +76,14 @@ export interface NTermApi {
     unwatchDir(dir: string): void;
     /** Something in a watched folder changed; name is the entry, or null if unknown. */
     onChanged(cb: (dir: string, name: string | null) => void): Unsubscribe;
+  };
+  /** Which files Claude Code edits in our terminals (reported by its hook). */
+  claude: {
+    onEdit(cb: (e: ClaudeEditEvent) => void): Unsubscribe;
+    /** The file before Claude's first edit in that session vs. the file now. */
+    diff(sessionId: string, path: string): Promise<GitDiff>;
+    /** Drop the kept copies (one file, or all of the session). */
+    forget(sessionId: string, path?: string): void;
   };
   /** Clipboard goes through main: navigator.clipboard.readText is blocked in the sandboxed renderer. */
   clipboard: {
