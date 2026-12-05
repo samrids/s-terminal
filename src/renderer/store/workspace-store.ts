@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { basename, dirname } from '../lib/fs-watch';
+import { forgetOutput } from '../lib/terminal-output';
 import type { AppConfig, Project, ProjectGroup, ShellKind, TabState } from '../../shared/types';
 
 /** Runtime tab state on top of what is persisted. */
@@ -237,6 +238,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   removeProject(id) {
     const { projects, tabs, activeProjectId } = get();
+    for (const t of tabs) {
+      if (t.projectId === id) {
+        forgetOutput(t.id);
+      }
+    }
     set({
       projects: projects.filter((p) => p.id !== id).map((p, i) => ({ ...p, order: i })),
       // Closing the tabs unmounts their TerminalViews, which kills the shells.
@@ -388,6 +394,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
     const group = tabsOf(tabs, tab.projectId);
     const index = group.findIndex((t) => t.id === id);
+    forgetOutput(id);
     set({ tabs: tabs.filter((t) => t.id !== id) });
     if (activeTabId === id) {
       const rest = group.filter((t) => t.id !== id);

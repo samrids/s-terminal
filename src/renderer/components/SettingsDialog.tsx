@@ -202,6 +202,22 @@ export function SettingsDialog({ settings, hotkeyError, onChange, onClose }: Pro
         </section>
 
         <section className="settings-section">
+          <h3>Terminal output</h3>
+          <label className="settings-row settings-check">
+            <input
+              type="checkbox"
+              checked={settings.restoreOutput}
+              onChange={(e) => onChange({ restoreOutput: e.target.checked })}
+            />
+            <span>Show each terminal's last output again after a restart</span>
+          </label>
+          <div className="settings-hint">
+            Project terminals keep their last 1000 lines in %APPDATA%\s-terminal\scrollback (plain text, so anything
+            shown on screen, e.g. a token, is stored there too). Turning this off deletes it.
+          </div>
+        </section>
+
+        <section className="settings-section">
           <h3>Claude Code</h3>
           <label className="settings-row settings-check">
             <input

@@ -32,6 +32,7 @@ fn default_settings() -> Value {
         "sidebarWidth": 240,
         "notifications": true,
         "globalHotkey": crate::hotkey::DEFAULT,
+        "restoreOutput": true,
     })
 }
 
@@ -91,6 +92,7 @@ pub fn sanitize_settings(raw: Option<&Value>) -> Value {
         "renderer": pick("renderer", renderer_ok),
         "useConptyDll": pick("useConptyDll", s.get("useConptyDll").is_some_and(Value::is_boolean)),
         "notifications": pick("notifications", s.get("notifications").is_some_and(Value::is_boolean)),
+        "restoreOutput": pick("restoreOutput", s.get("restoreOutput").is_some_and(Value::is_boolean)),
         "globalHotkey": pick(
             "globalHotkey",
             s.get("globalHotkey").and_then(Value::as_str).is_some_and(|h| crate::hotkey::CHOICES.contains(&h)),
@@ -275,6 +277,13 @@ impl ConfigStore {
         let c = self.load();
         let shell = c["settings"]["defaultShell"].as_str().and_then(ShellKind::parse).unwrap_or(ShellKind::Pwsh);
         (shell, c["settings"]["useConptyDll"].as_bool().unwrap_or(true))
+    }
+
+    /// Ids of the saved tabs, and whether their terminal output is kept across restarts.
+    pub fn saved_tabs(&self) -> (HashSet<String>, bool) {
+        let c = self.load();
+        let tabs = c["tabs"].as_array().map(|t| ids(t)).unwrap_or_default();
+        (tabs, c["settings"]["restoreOutput"].as_bool().unwrap_or(true))
     }
 
     /// Root folders of the projects currently in the sidebar (file access is limited to these).

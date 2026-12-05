@@ -9,6 +9,7 @@ import { registerFileLinks } from '../lib/file-links';
 import type { FileLinkTarget } from '../lib/file-links';
 import { registerCommandMarks } from '../lib/command-marks';
 import { registerProgress } from '../lib/osc-progress';
+import { keepOutput, restoreOutput } from '../lib/terminal-output';
 import type { TermProgress } from '../lib/osc-progress';
 import { useClaudeStatus } from '../store/claude-status-store';
 import { ContextMenu } from './ContextMenu';
@@ -47,6 +48,8 @@ interface Props extends Callbacks {
   fallbackCwd?: string;
   /** Typed into the shell once it is ready, e.g. "claude". */
   startupCommand?: string;
+  /** Tab id under which this terminal's output is kept across restarts (project terminals). */
+  keepId?: string;
   visible: boolean;
   /** Bump to move keyboard focus into this terminal (when visible). */
   focusToken?: number;
@@ -62,7 +65,7 @@ function killQuietly(id: string): void {
  * the tab is not active; refit + focus when it becomes visible again. Unmount = dispose + kill.
  */
 export function TerminalView(props: Props) {
-  const { settings, cwd, shell, fallbackCwd, startupCommand, visible, focusToken } = props;
+  const { settings, cwd, shell, fallbackCwd, startupCommand, keepId, visible, focusToken } = props;
   const { onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<XtermHandle | undefined>(undefined);
@@ -70,7 +73,7 @@ export function TerminalView(props: Props) {
   const callbacksRef = useRef<Callbacks>({});
   const settingsRef = useRef(settings);
   // cwd/shell only seed the spawn; later prop changes (e.g. the resolved cwd) must not respawn.
-  const spawnRef = useRef({ cwd, shell, fallbackCwd, startupCommand });
+  const spawnRef = useRef({ cwd, shell, fallbackCwd, startupCommand, keepId });
   // Open find widget; `token` is bumped by every Ctrl+F to refocus its input.
   const [find, setFind] = useState<{ handle: XtermHandle; token: number } | undefined>(undefined);
   // A path from the file tree is being dragged over this terminal.
@@ -243,7 +246,11 @@ export function TerminalView(props: Props) {
     const candidates = [spawn.cwd, spawn.fallbackCwd, undefined].filter(
       (c, i, all) => c !== '' && all.indexOf(c) === i,
     );
+    // Output kept from the last run is written back (into the scrollback) before the shell starts.
+    const kept = spawn.keepId ? keepOutput(spawn.keepId, term, handle.serialize) : undefined;
+    const restore = spawn.keepId ? restoreOutput(spawn.keepId, term) : Promise.resolve();
     const create = async (): Promise<Awaited<ReturnType<typeof window.nterm.pty.create>>> => {
+      await restore;
       let lastError: unknown;
       for (const c of candidates) {
         try {
@@ -313,6 +320,7 @@ export function TerminalView(props: Props) {
       }
       ro.disconnect();
       marks.dispose();
+      kept?.dispose();
       detach?.();
       if (sessionId) {
         killQuietly(sessionId);

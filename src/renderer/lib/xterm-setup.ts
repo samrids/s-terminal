@@ -20,6 +20,7 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { SearchAddon } from '@xterm/addon-search';
 import type { ISearchOptions } from '@xterm/addon-search';
+import { SerializeAddon } from '@xterm/addon-serialize';
 import '@xterm/xterm/css/xterm.css';
 import type { AppSettings, WindowsPtyInfo } from '../../shared/types';
 import { ensureCanvasFontLeadingWhitespaceFix } from './terminal-font-rendering';
@@ -74,6 +75,8 @@ export interface XtermHandle {
   readonly term: Terminal;
   readonly fit: FitAddon;
   readonly search: SearchAddon;
+  /** Kept-output snapshots (lib/terminal-output.ts), like VS Code's persistent sessions. */
+  readonly serialize: SerializeAddon;
   open(container: HTMLElement): void;
   /** Call once the PTY has been spawned (VS Code: onProcessReady). */
   onProcessReady(windowsPty: WindowsPtyInfo | undefined, useConptyDll: boolean, writeToPty: (data: string) => void): void;
@@ -135,6 +138,8 @@ export function createXterm(initialSettings: AppSettings): XtermHandle {
   // VS Code terminal.integrated find: highlights are capped at 1000 matches.
   const search = new SearchAddon({ highlightLimit: 1000 });
   term.loadAddon(search);
+  const serialize = new SerializeAddon();
+  term.loadAddon(serialize);
 
   let webglAddon: WebglAddon | undefined;
   let contextLossListener: IDisposable | undefined;
@@ -208,6 +213,7 @@ export function createXterm(initialSettings: AppSettings): XtermHandle {
     term,
     fit,
     search,
+    serialize,
     get activeRenderer() {
       return active;
     },

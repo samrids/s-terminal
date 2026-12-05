@@ -16,6 +16,7 @@ import type { TermProgress } from './lib/osc-progress';
 import { refreshPeacock } from './lib/peacock';
 import { startClaudeEdits, useClaudeEdits } from './store/claude-edits-store';
 import { startClaudeStatus, useClaudeStatus } from './store/claude-status-store';
+import { setKeepOutput, startKeepingOutput } from './lib/terminal-output';
 import { persistNow, useConfigStore } from './store/config-store';
 import { folderName, tabsOf, useWorkspace } from './store/workspace-store';
 
@@ -50,6 +51,7 @@ export function App() {
   useEffect(() => {
     startClaudeEdits();
     startClaudeStatus();
+    startKeepingOutput();
     void load().then(() => {
       useWorkspace.getState().hydrate(useConfigStore.getState().config);
       void refreshPeacock();
@@ -159,6 +161,12 @@ export function App() {
       st.removeGroup(id);
     }
   }, []);
+
+  useEffect(() => {
+    if (loaded) {
+      setKeepOutput(settings.restoreOutput);
+    }
+  }, [loaded, settings.restoreOutput]);
 
   // The system-wide show/hide shortcut follows the setting.
   useEffect(() => {
@@ -402,6 +410,7 @@ export function App() {
                   fallbackCwd={project?.path}
                   shell={tab.shell}
                   startupCommand={tab.startupCommand}
+                  keepId={tab.projectId ? tab.id : undefined}
                   visible={tab.id === ws.activeTabId}
                   focusToken={focusToken}
                   onStatus={(s) => setStatuses((prev) => ({ ...prev, [tab.id]: s }))}

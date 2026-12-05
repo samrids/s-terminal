@@ -66,6 +66,8 @@ export interface AppSettings {
   notifications: boolean;
   /** System-wide shortcut that shows/hides the window; one of GLOBAL_HOTKEYS ("" = off). */
   globalHotkey: string;
+  /** Project terminals show their last output again after a restart (stored in %APPDATA%). */
+  restoreOutput: boolean;
 }
 
 /** The show/hide shortcuts Settings offers (same list as src-tauri/src/hotkey.rs). */
@@ -132,6 +134,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sidebarWidth: 240,
   notifications: true,
   globalHotkey: 'Ctrl+Alt+T',
+  restoreOutput: true,
 };
 
 export const DEFAULT_CONFIG: AppConfig = {

@@ -43,6 +43,18 @@ export interface NTermApi {
     onNotificationClick(cb: (tabId: string) => void): Unsubscribe;
     /** Register the system-wide show/hide shortcut ("" = none). Rejects when another app owns it. */
     setHotkey(hotkey: string): Promise<void>;
+    /** The window is closing: keep what has to be kept, then call close(). */
+    onClosing(cb: () => void): Unsubscribe;
+    /** Close the window for real (after onClosing). */
+    close(): Promise<void>;
+  };
+  /** Terminal output kept across restarts, per saved tab (main ignores unsaved tabs). */
+  scrollback: {
+    save(tabId: string, data: string): Promise<void>;
+    load(tabId: string): Promise<string | null>;
+    delete(tabId: string): void;
+    /** Forget all of it (the setting was turned off). */
+    clear(): void;
   };
   project: {
     /** VS Code Peacock color from <root>/.vscode/settings.json (read-only), or null. */

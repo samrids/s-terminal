@@ -50,6 +50,8 @@ See [`docs/vscode-terminal-notes.md`](docs/vscode-terminal-notes.md) and [`docs/
   the command or its output, and use `Ctrl+↑` / `Ctrl+↓` to jump between commands.
 - **Show/hide from anywhere**: `Ctrl+Alt+T` (changeable in Settings) brings s-terminal to the front from any app, or
   minimizes it.
+- **Output survives a restart** (like VS Code): project terminals show their last 1000 lines again when s-terminal
+  opens (scroll up to see it). Turn it off in Settings (that also deletes what was kept).
 - **Progress on tabs**: programs that report progress with OSC 9;4 (e.g. winget) draw a bar on their tab.
 - **Settings** (☰ → Settings…, `Ctrl+,`): font, font size, line height, default shell, renderer and ConPTY, applied live.
 

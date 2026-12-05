@@ -11,6 +11,7 @@ mod git;
 mod hotkey;
 mod peacock;
 mod pty;
+mod scrollback;
 mod shell;
 mod sys;
 
@@ -44,6 +45,9 @@ struct AppState {
     edits: Arc<EditTracker>,
     turns: TurnWatcher,
     hotkey: hotkey::Hotkey,
+    scrollback: scrollback::Scrollback,
+    /// The renderer has kept every terminal's output (or had its chance): the window may close.
+    output_kept: AtomicBool,
 }
 
 impl AppState {
@@ -164,6 +168,50 @@ fn app_versions(app: tauri::AppHandle) -> VersionInfo {
 #[tauri::command]
 fn app_set_dirty(state: State<'_, AppState>, count: usize) {
     state.dirty.store(count, Ordering::SeqCst);
+}
+
+// ---- Terminal output kept across restarts (scrollback.rs) ----
+
+/// Only tabs that are saved in the config (project terminals) keep their output.
+fn saved_tab(state: &AppState, tab_id: &str) -> CmdResult<bool> {
+    let (tabs, enabled) = state.config.saved_tabs();
+    if !tabs.contains(tab_id) {
+        return Err("Unknown tab".into());
+    }
+    Ok(enabled)
+}
+
+#[tauri::command]
+async fn scrollback_save(state: State<'_, AppState>, tab_id: String, data: String) -> CmdResult<()> {
+    if !saved_tab(&state, &tab_id)? {
+        return Ok(());
+    }
+    state.scrollback.save(&tab_id, &data)
+}
+
+#[tauri::command]
+fn scrollback_load(state: State<'_, AppState>, tab_id: String) -> Option<String> {
+    match saved_tab(&state, &tab_id) {
+        Ok(true) => state.scrollback.load(&tab_id),
+        _ => None,
+    }
+}
+
+#[tauri::command]
+fn scrollback_delete(state: State<'_, AppState>, tab_id: String) {
+    state.scrollback.delete(&tab_id);
+}
+
+#[tauri::command]
+fn scrollback_clear(state: State<'_, AppState>) {
+    state.scrollback.clear();
+}
+
+/// The renderer finished keeping terminal output after "app:closing": close for real.
+#[tauri::command]
+fn app_close(window: tauri::WebviewWindow, state: State<'_, AppState>) {
+    state.output_kept.store(true, Ordering::SeqCst);
+    let _ = window.close();
 }
 
 /// The system-wide show/hide shortcut ("" = off); only the choices Settings offers.
@@ -567,6 +615,19 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
             let state = w.state::<AppState>();
             let dirty = state.dirty.load(Ordering::SeqCst);
             if dirty == 0 || state.close_confirmed.load(Ordering::SeqCst) {
+                if !state.output_kept.load(Ordering::SeqCst) {
+                    // Let the renderer keep each terminal's output first (app_close); give up
+                    // waiting after 3 s so a stuck page never blocks closing.
+                    api.prevent_close();
+                    let _ = w.emit("app:closing", ());
+                    let w2 = w.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_secs(3));
+                        if !w2.state::<AppState>().output_kept.swap(true, Ordering::SeqCst) {
+                            let _ = w2.close();
+                        }
+                    });
+                }
                 return;
             }
             api.prevent_close();
@@ -621,6 +682,20 @@ pub fn run() {
             let edits = Arc::new(EditTracker::default());
             let config = Arc::new(ConfigStore::new(config_dir(), legacy_config_dirs()));
             let turns = start_turn_watcher(&handle, ptys.clone(), edits.clone());
+            let scrollback = scrollback::Scrollback::new(config_dir().join("scrollback"));
+            {
+                // Drop the output of tabs that are gone (or of all, when the setting is off).
+                let (config, dir) = (config.clone(), config_dir().join("scrollback"));
+                std::thread::spawn(move || {
+                    let (tabs, enabled) = config.saved_tabs();
+                    let sb = scrollback::Scrollback::new(dir);
+                    if enabled {
+                        sb.prune(&tabs);
+                    } else {
+                        sb.clear();
+                    }
+                });
+            }
             start_claude_hook(&handle, ptys.clone(), edits.clone(), turns.clone(), config.clone(), pipe);
             app.manage(AppState {
                 ptys,
@@ -633,6 +708,8 @@ pub fn run() {
                 edits,
                 turns,
                 hotkey: hotkey::Hotkey::default(),
+                scrollback,
+                output_kept: AtomicBool::new(false),
             });
             create_window(&handle)?;
             Ok(())
@@ -651,6 +728,11 @@ pub fn run() {
             app_set_dirty,
             app_notify,
             app_set_hotkey,
+            app_close,
+            scrollback_save,
+            scrollback_load,
+            scrollback_delete,
+            scrollback_clear,
             clipboard_read,
             clipboard_write,
             shell_reveal,
