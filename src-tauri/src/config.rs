@@ -73,9 +73,19 @@ pub fn sanitize_settings(raw: Option<&Value>) -> Value {
     let renderer_ok = s.get("renderer").and_then(Value::as_str).is_some_and(|r| RENDERERS.contains(&r));
     json!({
         "defaultShell": pick("defaultShell", shell_ok),
-        "fontFamily": pick("fontFamily", non_empty_str(s.get("fontFamily")).is_some()),
-        "fontSize": pick("fontSize", positive(s.get("fontSize")).is_some()),
-        "lineHeight": pick("lineHeight", positive(s.get("lineHeight")).is_some()),
+        "fontFamily": match non_empty_str(s.get("fontFamily")).map(str::trim).filter(|f| !f.is_empty()) {
+            Some(f) => json!(truncate(f, 512)),
+            None => d["fontFamily"].clone(),
+        },
+        // Same ranges as the Settings dialog (src/renderer/components/SettingsDialog.tsx).
+        "fontSize": match positive(s.get("fontSize")) {
+            Some(n) => json!(n.clamp(8.0, 32.0).round() as i64),
+            None => d["fontSize"].clone(),
+        },
+        "lineHeight": match positive(s.get("lineHeight")) {
+            Some(n) => json!((n.clamp(0.8, 2.0) * 100.0).round() / 100.0),
+            None => d["lineHeight"].clone(),
+        },
         "renderer": pick("renderer", renderer_ok),
         "useConptyDll": pick("useConptyDll", s.get("useConptyDll").is_some_and(Value::is_boolean)),
         "sidebarWidth": match positive(s.get("sidebarWidth")) {
@@ -325,7 +335,7 @@ mod tests {
                 { "id": "t3", "projectId": "p1", "cwd": "C:\\a", "kind": "file", "filePath": "C:\\a\\.env", "startupCommand": "x" }
             ],
             "activeTabId": "t2",
-            "settings": { "sidebarWidth": 9999, "renderer": "nope", "fontSize": 16 }
+            "settings": { "sidebarWidth": 9999, "renderer": "nope", "fontSize": 16, "lineHeight": 7, "fontFamily": "  " }
         });
         let c = sanitize_config(&raw);
         assert_eq!(c["version"], 2);
@@ -339,6 +349,8 @@ mod tests {
         assert_eq!(c["settings"]["sidebarWidth"], 640);
         assert_eq!(c["settings"]["renderer"], "auto");
         assert_eq!(c["settings"]["fontSize"], 16);
+        assert_eq!(c["settings"]["lineHeight"], 2.0);
+        assert_eq!(c["settings"]["fontFamily"], FONT_FAMILY);
     }
 
     #[test]

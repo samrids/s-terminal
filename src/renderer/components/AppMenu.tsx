@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 interface Props {
+  onSettings(): void;
   onAbout(): void;
   /** The menu was dismissed without picking anything (Escape): give focus back to the terminal. */
   onClosed(): void;
@@ -14,8 +15,8 @@ function HamburgerIcon() {
   );
 }
 
-/** The ☰ button at the top right and its dropdown (Settings will live here too). */
-export function AppMenu({ onAbout, onClosed }: Props) {
+/** The ☰ button at the top right and its dropdown. */
+export function AppMenu({ onSettings, onAbout, onClosed }: Props) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -65,6 +66,11 @@ export function AppMenu({ onAbout, onClosed }: Props) {
       </button>
       {open && (
         <div className="app-menu-dropdown context-menu" role="menu">
+          <button role="menuitem" className="context-menu-item" onClick={pick(onSettings)}>
+            <span>Settings…</span>
+            <span className="context-menu-hint">Ctrl+,</span>
+          </button>
+          <div className="context-menu-separator" />
           <button role="menuitem" className="context-menu-item" onClick={pick(onAbout)}>
             <span>About n-terminal</span>
           </button>

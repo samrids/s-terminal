@@ -21,6 +21,10 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
   updateSettings(patch) {
     const prev = get().config;
     set({ config: { ...prev, settings: { ...prev.settings, ...patch } } });
+    if (patch.defaultShell) {
+      // New terminals take their shell from the workspace store.
+      useWorkspace.setState({ defaultShell: patch.defaultShell });
+    }
     persistNow();
   },
 }));

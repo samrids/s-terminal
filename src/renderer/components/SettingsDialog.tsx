@@ -1,0 +1,220 @@
+import { useEffect, useState } from 'react';
+import { DEFAULT_SETTINGS } from '../../shared/types';
+import type { AppSettings, RendererKind, ShellKind } from '../../shared/types';
+
+interface Props {
+  settings: AppSettings;
+  onChange(patch: Partial<AppSettings>): void;
+  onClose(): void;
+}
+
+const FONT_SIZE_MIN = 8;
+const FONT_SIZE_MAX = 32;
+const LINE_HEIGHT_MIN = 0.8;
+const LINE_HEIGHT_MAX = 2;
+
+const SHELLS: { value: ShellKind; label: string }[] = [
+  { value: 'pwsh', label: 'PowerShell 7 (pwsh)' },
+  { value: 'powershell', label: 'Windows PowerShell 5.1' },
+  { value: 'cmd', label: 'Command Prompt (cmd)' },
+  { value: 'wsl', label: 'WSL' },
+];
+
+const RENDERERS: { value: RendererKind; label: string }[] = [
+  { value: 'auto', label: 'auto (WebGL, DOM if it fails)' },
+  { value: 'webgl', label: 'webgl' },
+  { value: 'dom', label: 'dom' },
+];
+
+/** A number field that keeps what the user types and applies it only when it is valid. */
+function NumberField(props: {
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onCommit(v: number): void;
+}) {
+  const { value, min, max, step, onCommit } = props;
+  const [draft, setDraft] = useState(String(value));
+  // Follow outside changes (e.g. Reset to defaults) without clobbering what is being typed.
+  const [seen, setSeen] = useState(value);
+  if (value !== seen) {
+    setSeen(value);
+    if (Number(draft) !== value) {
+      setDraft(String(value));
+    }
+  }
+  return (
+    <input
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      value={draft}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const v = Number(e.target.value);
+        if (e.target.value.trim() !== '' && Number.isFinite(v) && v >= min && v <= max) {
+          onCommit(v);
+        }
+      }}
+      onBlur={() => setDraft(String(value))}
+    />
+  );
+}
+
+/** ☰ → Settings (Ctrl+,). Changes apply right away, like VS Code. */
+export function SettingsDialog({ settings, onChange, onClose }: Props) {
+  // The font is applied on Enter / leaving the field, not on every keystroke (each one relayouts every terminal).
+  const [font, setFont] = useState(settings.fontFamily);
+  const [seenFont, setSeenFont] = useState(settings.fontFamily);
+  if (settings.fontFamily !== seenFont) {
+    setSeenFont(settings.fontFamily);
+    setFont(settings.fontFamily);
+  }
+  const commitFont = (): void => {
+    const v = font.trim();
+    if (v === '') {
+      setFont(settings.fontFamily);
+    } else if (v !== settings.fontFamily) {
+      onChange({ fontFamily: v });
+    }
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
+
+  const isDefault = (Object.keys(DEFAULT_SETTINGS) as (keyof AppSettings)[])
+    .filter((k) => k !== 'sidebarWidth')
+    .every((k) => settings[k] === DEFAULT_SETTINGS[k]);
+
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <div
+        className="settings-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-title"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <h2 id="settings-title" className="settings-title">
+          Settings
+        </h2>
+
+        <section className="settings-section">
+          <h3>Terminal font</h3>
+          <label className="settings-row">
+            <span className="settings-label">Font family</span>
+            <input
+              type="text"
+              className="settings-font"
+              spellCheck={false}
+              value={font}
+              onChange={(e) => setFont(e.target.value)}
+              onBlur={commitFont}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  commitFont();
+                }
+              }}
+            />
+          </label>
+          <div className="settings-hint">
+            CSS font list. Default: <code>{DEFAULT_SETTINGS.fontFamily}</code> (Leelawadee UI draws the Thai glyphs). Also
+            used by the file editor.
+          </div>
+          <label className="settings-row">
+            <span className="settings-label">Font size (px)</span>
+            <NumberField
+              value={settings.fontSize}
+              min={FONT_SIZE_MIN}
+              max={FONT_SIZE_MAX}
+              step={1}
+              onCommit={(v) => onChange({ fontSize: Math.round(v) })}
+            />
+          </label>
+          <label className="settings-row">
+            <span className="settings-label">Line height</span>
+            <NumberField
+              value={settings.lineHeight}
+              min={LINE_HEIGHT_MIN}
+              max={LINE_HEIGHT_MAX}
+              step={0.05}
+              onCommit={(v) => onChange({ lineHeight: Math.round(v * 100) / 100 })}
+            />
+          </label>
+          <div
+            className="settings-preview"
+            style={{ fontFamily: settings.fontFamily, fontSize: settings.fontSize, lineHeight: settings.lineHeight }}
+          >
+            ที่บ้านทำตัวไม่ถูก ทำงาน ดำน้ำ — The quick brown fox 0123456789
+          </div>
+        </section>
+
+        <section className="settings-section">
+          <h3>Shell</h3>
+          <label className="settings-row">
+            <span className="settings-label">Default shell</span>
+            <select
+              value={settings.defaultShell}
+              onChange={(e) => onChange({ defaultShell: e.target.value as ShellKind })}
+            >
+              {SHELLS.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="settings-hint">For new terminals. Open terminals keep their shell.</div>
+        </section>
+
+        <section className="settings-section">
+          <h3>Advanced (for debugging Thai rendering)</h3>
+          <label className="settings-row">
+            <span className="settings-label">Renderer</span>
+            <select value={settings.renderer} onChange={(e) => onChange({ renderer: e.target.value as RendererKind })}>
+              {RENDERERS.map((r) => (
+                <option key={r.value} value={r.value}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="settings-row settings-check">
+            <input
+              type="checkbox"
+              checked={settings.useConptyDll}
+              onChange={(e) => onChange({ useConptyDll: e.target.checked })}
+            />
+            <span>Use the bundled conpty.dll (VS Code default) instead of Windows' own ConPTY</span>
+          </label>
+          <div className="settings-hint">The ConPTY choice applies to new terminals.</div>
+        </section>
+
+        <div className="settings-actions">
+          <button
+            className="settings-reset"
+            disabled={isDefault}
+            onClick={() => onChange({ ...DEFAULT_SETTINGS, sidebarWidth: settings.sidebarWidth })}
+          >
+            Reset to defaults
+          </button>
+          <span className="spacer" />
+          <button className="about-close" autoFocus onClick={onClose}>
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -73,7 +73,8 @@ src/
       GitPanel.tsx      # source control section per project
       DiffView.tsx      # side-by-side diff tab (@codemirror/merge)
       ColorPicker.tsx
-      AppMenu.tsx       # ☰ dropdown at the top right (About; Settings later)
+      AppMenu.tsx       # ☰ dropdown at the top right (Settings, About)
+      SettingsDialog.tsx
       AboutDialog.tsx
     store/              # Zustand stores
     lib/xterm-setup.ts  # central xterm config (font, unicode, addons)
@@ -269,7 +270,8 @@ Bump `version` and write a migration whenever the schema changes.
 - **Find in terminal** (owner decision, 2026-12-05; from VS Code): Ctrl+F in a terminal opens a find widget at its top right (`@xterm/addon-search`, all matches highlighted, up to 1000). It searches as you type from the newest output up; Enter = previous (up), Shift+Enter = next (down), Alt+C / Alt+W / Alt+R toggle match case / whole word / regex, Escape closes it (only while the widget has focus, so Escape still reaches Claude Code). A single-line selection becomes the query.
 - **Drag a path into a terminal** (owner decision, 2026-12-05; from VS Code): drag a file or folder from the file tree onto a terminal to type its absolute path there (pasted, never run). Quoted only when needed for that tab's shell: PowerShell `'...'` (`'` doubled), cmd `"..."`, WSL converted to `/mnt/<drive>/...` and single-quoted. Files dragged in from Windows Explorer are not supported (the WebView's own drag-and-drop is used, which gives no paths).
 - **File links in terminal output** (owner decision, 2026-12-05; from VS Code): Ctrl+click a file path in a terminal (e.g. Claude Code's `Update(src/app.ts)`, `src\app.ts:42:7`, `C:\x\app.ts(12,5)`, `app.ts#L12`) to open it as a file tab, at that line/column if given. Relative paths resolve from the terminal's last reported folder; soft-wrapped lines count as one line. Only existing files inside a sidebar project become links (checked with `fs.listDir`, so no new IPC); paths with spaces are not detected. URLs keep their own handler.
-- **App menu** (owner decision, 2026-12-04): the ☰ button at the top right opens a dropdown. Today it holds "About n-terminal" (app version, credit "Created by Atchari Wacheesat", runtime versions); Settings goes here when it is built.
+- **App menu** (owner decision, 2026-12-04): the ☰ button at the top right opens a dropdown: "Settings…" (Ctrl+,) and "About n-terminal" (app version, credit "Created by Atchari Wacheesat", runtime versions).
+- **Settings** (Phase 4, 2026-12-05): a dialog with font family (applied on Enter / leaving the field), font size (8–32 px), line height (0.8–2), a Thai preview line, default shell (new terminals only), renderer (`auto`/`webgl`/`dom`) and the bundled-conpty.dll switch (new terminals only), plus "Reset to defaults" (keeps the sidebar width). Changes apply live and are saved right away; main clamps the same ranges when loading. The status bar only shows what is in use (renderer, size, versions); the debug controls that used to sit there moved into this dialog.
 
 ### Keyboard shortcuts
 | Key | Action |
@@ -281,6 +283,7 @@ Bump `version` and write a migration whenever the schema changes.
 | Ctrl+Shift+L | Open Claude here |
 | Ctrl+B | Toggle sidebar |
 | Ctrl+F | Find in terminal |
+| Ctrl+, | Settings |
 
 Ctrl+C must be sent to the PTY as SIGINT (it must not copy when there's no selection).
 

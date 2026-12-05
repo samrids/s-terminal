@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH } from '../shared/types';
-import type { RendererKind, VersionInfo } from '../shared/types';
+import type { VersionInfo } from '../shared/types';
 import { AboutDialog } from './components/AboutDialog';
 import { AppMenu } from './components/AppMenu';
 import { ColorPicker } from './components/ColorPicker';
 import { DiffView } from './components/DiffView';
 import { FileView } from './components/FileView';
+import { SettingsDialog } from './components/SettingsDialog';
 import { Sidebar } from './components/Sidebar';
 import { TabBar } from './components/TabBar';
 import { TerminalView } from './components/TerminalView';
@@ -35,6 +36,7 @@ export function App() {
   const refocus = useCallback(() => setFocusToken((n) => n + 1), []);
   const [picker, setPicker] = useState<{ kind: 'group' | 'project' | 'tab'; id: string; x: number; y: number } | undefined>();
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const closePicker = useCallback(() => setPicker(undefined), []);
   /** Width while the sidebar edge is being dragged (saved to settings on release). */
   const [dragWidth, setDragWidth] = useState<number | undefined>();
@@ -165,6 +167,8 @@ export function App() {
       } else if (key === 'b' && !e.shiftKey) {
         st.toggleSidebar();
         refocus();
+      } else if (e.key === ',' && !e.shiftKey) {
+        setSettingsOpen(true);
       } else {
         handled = false;
       }
@@ -301,7 +305,7 @@ export function App() {
             onNew={() => newTerminal()}
             onOpenClaude={() => openClaude()}
           />
-          <AppMenu onAbout={() => setAboutOpen(true)} onClosed={refocus} />
+          <AppMenu onSettings={() => setSettingsOpen(true)} onAbout={() => setAboutOpen(true)} onClosed={refocus} />
         </div>
         <main className="terminal-area">
           {ws.tabs
@@ -469,6 +473,16 @@ export function App() {
           />
         );
       })()}
+      {settingsOpen && (
+        <SettingsDialog
+          settings={settings}
+          onChange={updateSettings}
+          onClose={() => {
+            setSettingsOpen(false);
+            refocus();
+          }}
+        />
+      )}
       {aboutOpen && (
         <AboutDialog
           versions={versions}
@@ -504,39 +518,6 @@ export function App() {
             {status?.exited !== undefined && <span className="exited">exited ({status.exited})</span>}
           </>
         )}
-        <span className="spacer" />
-        <label>
-          renderer
-          <select value={settings.renderer} onChange={(e) => updateSettings({ renderer: e.target.value as RendererKind })}>
-            <option value="auto">auto</option>
-            <option value="webgl">webgl</option>
-            <option value="dom">dom</option>
-          </select>
-        </label>
-        <label>
-          lineHeight
-          <input
-            type="number"
-            step={0.05}
-            min={0.8}
-            max={2}
-            value={settings.lineHeight}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              if (Number.isFinite(v) && v > 0) {
-                updateSettings({ lineHeight: v });
-              }
-            }}
-          />
-        </label>
-        <label title="Use node-pty's bundled conpty.dll (VS Code default) for new terminals, instead of Windows' inbox ConPTY">
-          <input
-            type="checkbox"
-            checked={settings.useConptyDll}
-            onChange={(e) => updateSettings({ useConptyDll: e.target.checked })}
-          />
-          conpty.dll
-        </label>
       </footer>
     </div>
   );
