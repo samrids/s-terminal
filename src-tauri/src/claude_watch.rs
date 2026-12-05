@@ -24,6 +24,9 @@ const STOP_GRACE: Duration = Duration::from_millis(1500);
 const BATCH: Duration = Duration::from_millis(300);
 /// An Edit/Write hook for the same file this recently means the hook already reported it.
 const HOOK_COVERS: Duration = Duration::from_secs(3);
+/// A file reported this recently is not reported again: one burst of writes can span two batches
+/// when the machine is busy.
+const REPORTED_COVERS: Duration = Duration::from_secs(2);
 /// At most this many files per batch (a script that rewrites a whole tree).
 const MAX_PER_BATCH: usize = 200;
 const SKIP_DIRS: [&str; 2] = [".git", "node_modules"];
@@ -40,6 +43,8 @@ struct Turn {
     hook_pending: HashSet<String>,
     /// Edit/Write finished at.
     hook_done: HashMap<String, Instant>,
+    /// Reported by this watcher at.
+    reported: HashMap<String, Instant>,
 }
 
 struct Inner {
@@ -131,7 +136,14 @@ impl TurnWatcher {
         let generation = turns.get(session).map_or(0, |t| t.generation + 1);
         turns.insert(
             session.to_string(),
-            Turn { root: root.to_path_buf(), _watcher: watcher, generation, hook_pending: HashSet::new(), hook_done: HashMap::new() },
+            Turn {
+                root: root.to_path_buf(),
+                _watcher: watcher,
+                generation,
+                hook_pending: HashSet::new(),
+                hook_done: HashMap::new(),
+                reported: HashMap::new(),
+            },
         );
     }
 
@@ -199,13 +211,18 @@ fn flush(inner: &Inner, session: &str, paths: Vec<PathBuf>, report: &Arc<Report>
         let mut turns = inner.turns.lock();
         let Some(t) = turns.get_mut(session) else { return };
         t.hook_done.retain(|_, at| at.elapsed() < HOOK_COVERS);
+        t.reported.retain(|_, at| at.elapsed() < REPORTED_COVERS);
         let covered = |p: &PathBuf| {
             let k = key(p);
-            t.hook_pending.contains(&k) || t.hook_done.contains_key(&k)
+            t.hook_pending.contains(&k) || t.hook_done.contains_key(&k) || t.reported.contains_key(&k)
         };
         let files: Vec<PathBuf> = paths.into_iter().filter(|p| !covered(p) && p.is_file()).collect();
         if files.is_empty() {
             return;
+        }
+        let now = Instant::now();
+        for p in &files {
+            t.reported.insert(key(p), now);
         }
         (t.root.clone(), files)
     };
@@ -276,8 +293,12 @@ mod tests {
         w.note_hook("s1", &edited, true);
         std::fs::write(&edited, "x").unwrap();
         w.note_hook("s1", &edited, false);
-        std::thread::sleep(Duration::from_millis(900));
-        let got: Vec<String> = rx.try_iter().collect();
+        // Wait for the report (slow when the machine is busy, e.g. right after a build), then
+        // make sure nothing else follows.
+        let first = rx.recv_timeout(Duration::from_secs(5)).expect("a.txt reported");
+        std::thread::sleep(Duration::from_millis(700));
+        let mut got = vec![first];
+        got.extend(rx.try_iter());
         assert_eq!(got, vec!["s1|a.txt".to_string()]);
         // After Stop (+ grace) nothing more is reported.
         w.stop("s1");
