@@ -1,4 +1,4 @@
-//! n-terminal backend (replaces the Electron main process: src/main/*.ts).
+//! s-terminal backend (replaces the Electron main process: src/main/*.ts).
 //! The renderer talks to it only through the commands below (see src/renderer/lib/tauri-api.ts),
 //! and every payload is validated here, as in the Electron build.
 
@@ -72,7 +72,7 @@ async fn pty_create(state: State<'_, AppState>, opts: PtyCreateOptions) -> CmdRe
 }
 
 /// Dev-only smoke test (never in a release build):
-///   $env:NTERM_SMOKE = "1"; .\target\debug\n-terminal.exe
+///   $env:NTERM_SMOKE = "1"; .\target\debug\s-terminal.exe
 /// Types Thai echo commands into the first PTY so the rendering can be checked.
 fn smoke(ptys: &Arc<PtyManager>, id: &str) {
     static STARTED: AtomicBool = AtomicBool::new(false);
@@ -354,7 +354,7 @@ fn claude_edit_forget(state: State<'_, AppState>, session_id: String, path: Opti
     state.edits.forget(&session_id, path.as_deref());
 }
 
-/// Entry point of `n-terminal-tauri.exe --claude-hook` (called from main before any Tauri setup).
+/// Entry point of `s-terminal.exe --claude-hook` (called from main before any Tauri setup).
 pub fn claude_hook_main() -> i32 {
     claude_hook::hook_main()
 }
@@ -455,14 +455,18 @@ fn appdata() -> PathBuf {
     std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// Our own folder, separate from the Electron n-terminal, so both can run side by side.
+/// Our own folder, separate from n-terminal's, so they can run side by side.
 fn config_dir() -> PathBuf {
-    appdata().join("n-terminal-tauri")
+    appdata().join("s-terminal")
 }
 
-/// The Electron n-terminal's folder (app.getPath('userData')); read once to import its projects.
-fn legacy_config_dir() -> PathBuf {
-    appdata().join("n-terminal")
+/// Config folders of older builds, newest first; the first one found is copied once on first run:
+/// this app before it was renamed s-terminal (2026-12-05), then the Electron n-terminal.
+fn legacy_config_dirs() -> Vec<config::Legacy> {
+    vec![
+        config::Legacy { dir: appdata().join("n-terminal-tauri"), electron: false },
+        config::Legacy { dir: appdata().join("n-terminal"), electron: true },
+    ]
 }
 
 fn is_app_url(url: &tauri::Url) -> bool {
@@ -476,7 +480,7 @@ fn is_app_url(url: &tauri::Url) -> bool {
 fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     let opener = app.clone();
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("n-terminal-tauri")
+        .title("s-terminal")
         .inner_size(1200.0, 800.0)
         .min_inner_size(480.0, 300.0)
         .background_color(tauri::window::Color(0x1e, 0x1e, 0x1e, 0xff))
@@ -527,7 +531,7 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
-        // Launching n-terminal again brings the existing window forward.
+        // Launching s-terminal again brings the existing window forward.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
@@ -545,7 +549,7 @@ pub fn run() {
             let pipe = claude_hook::pipe_name();
             let ptys = Arc::new(PtyManager::new(conpty_dir, version, Some(pipe.clone())));
             let edits = Arc::new(EditTracker::default());
-            let config = Arc::new(ConfigStore::new(config_dir(), Some(legacy_config_dir())));
+            let config = Arc::new(ConfigStore::new(config_dir(), legacy_config_dirs()));
             let turns = start_turn_watcher(&handle, ptys.clone(), edits.clone());
             start_claude_hook(&handle, ptys.clone(), edits.clone(), turns.clone(), config.clone(), pipe);
             app.manage(AppState {
@@ -599,7 +603,7 @@ pub fn run() {
             claude_edit_forget,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building n-terminal");
+        .expect("error while building s-terminal");
 
     app.run(|app, event| {
         // Kill every PTY before quitting so no shells/claude processes are left behind.

@@ -1,22 +1,26 @@
-# n-terminal-tauri
+<img src="build/icon.svg" width="96" alt="">
 
-The Tauri 2 (Rust) port of [n-terminal](https://github.com/atchari/n-terminal) by Atchari Wacheesat, kept as a separate
-project. It was ported from upstream commit `91350a1` (2026-12-04). It has its own app id (`dev.nterminal.tauri`) and
-config folder (`%APPDATA%\n-terminal-tauri`), so it runs side by side with the Electron n-terminal. On first run it copies
-the projects from the Electron config (`%APPDATA%\n-terminal\config.json`) once and never writes to that file.
+# s-terminal
+
+s-terminal by Samrid Somboon is based on [n-terminal](https://github.com/atchari/n-terminal), originally created by
+Atchari Wacheesat. It started as the Tauri 2 (Rust) port of n-terminal (from upstream commit `91350a1`, 2026-12-04) and was
+renamed s-terminal on 2026-12-05. It has its own app id (`dev.sterminal.app`) and config folder (`%APPDATA%\s-terminal`),
+so it runs side by side with n-terminal. On first run it copies the config of an earlier build once, the first one it
+finds: `%APPDATA%\n-terminal-tauri\config.json` (this app before the rename), then the Electron n-terminal's
+`%APPDATA%\n-terminal\config.json`. It never writes to either file.
 
 
 A Windows terminal built for working with [Claude Code](https://claude.com/claude-code), one that **renders Thai correctly**
 (vowels above/below the line and tone marks never disappear or shift) and organizes terminals by project.
 
-![Thai text rendered in n-terminal](docs/screenshots/phase0-t4-claude-paragraph.png)
+![Thai text rendered in s-terminal](docs/screenshots/phase0-t4-claude-paragraph.png)
 
 ## Why
 
 Claude Code's UI (Ink) measures string widths itself. When a terminal counts the width of Thai combining marks differently,
 the marks drift or vanish. Windows Terminal and VS Code's integrated terminal get this right; many other terminals don't.
 
-n-terminal copies VS Code's terminal setup exactly (same `@xterm/xterm` and `node-pty` versions, same options, Unicode 11
+s-terminal copies VS Code's terminal setup exactly (same `@xterm/xterm` and `node-pty` versions, same options, Unicode 11
 widths, WebGL renderer with DOM fallback, ConPTY handling) and builds a project-oriented UI around it.
 See [`docs/vscode-terminal-notes.md`](docs/vscode-terminal-notes.md) and [`docs/thai-test-results.md`](docs/thai-test-results.md).
 
@@ -37,8 +41,9 @@ See [`docs/vscode-terminal-notes.md`](docs/vscode-terminal-notes.md) and [`docs/
 - **See what Claude is editing** (like Copilot in VS Code): the terminal's tab shows the file Claude is editing right now,
   the sidebar lists the files it changed in that terminal, and the file tree marks them. Click a file to see what Claude
   changed (the file before Claude's first edit of it vs. now). This uses a Claude Code hook that the app adds to
-  `~/.claude/settings.json` on start (a backup is kept as `settings.json.n-terminal-tauri.bak`); the hook does nothing
+  `~/.claude/settings.json` on start (a backup is kept as `settings.json.s-terminal.bak`; entries of the old n-terminal-tauri build are replaced); the hook does nothing
   when Claude runs outside the app.
+- **Settings** (☰ → Settings…, `Ctrl+,`): font, font size, line height, default shell, renderer and ConPTY, applied live.
 
 ## Requirements
 
@@ -54,7 +59,7 @@ This is the Tauri 2 port: the backend is Rust (`src-tauri/`), the UI (React, xte
 ## Getting started
 
 ```powershell
-cd n-terminal-tauri
+cd s-terminal
 npm install
 npm run dev
 ```
@@ -66,7 +71,7 @@ npm run dev
 | `npm run lint` | ESLint |
 | `cargo test --manifest-path src-tauri/Cargo.toml` | Rust unit tests |
 | `npm run build` | Build and package an NSIS installer into `src-tauri/target/release/bundle/nsis/` |
-| `npm run icon` | Regenerate `src-tauri/icons/` from `build/icon.png` |
+| `npm run icon` | Regenerate `src-tauri/icons/` from `build/icon.png` (see [App icon](#app-icon)) |
 
 ## Keyboard shortcuts
 
@@ -79,6 +84,8 @@ npm run dev
 | `Ctrl+Shift+L` | Open Claude here |
 | `Ctrl+B` | Toggle the sidebar |
 | `Ctrl+S` | Save the open file |
+| `Ctrl+F` | Find in terminal |
+| `Ctrl+,` | Settings |
 
 `Ctrl+C` is sent to the shell as an interrupt (it does not copy).
 
@@ -96,25 +103,34 @@ scripts/      Icon generator
 ```
 
 The renderer runs with `contextIsolation`, `sandbox` and no Node integration; file and git access is limited to the
-project folders shown in the sidebar. Settings and projects are stored in `%APPDATA%\n-terminal-tauri\config.json`.
+project folders shown in the sidebar. Settings and projects are stored in `%APPDATA%\s-terminal\config.json`.
 
 `AGENTS.md` holds the design rules and decisions used while building this project with coding agents.
 
+## App icon
+
+`build/icon.svg` (48 px and up) and `build/icon-small.svg` (16–32 px) are the sources: the Thai letter ส ("s") with
+ไม้หันอากาศ sitting where it belongs, a prompt chevron and a cursor. They use the Leelawadee UI font, so render them on
+Windows (e.g. with headless Edge) to `build/icon.png` (1024 px), run `npm run icon`, then put the small variant into
+`src-tauri/icons/32x32.png` and into the 16/20/24/32 px frames of `build/icon.ico` and `src-tauri/icons/icon.ico`.
+
 ## ภาษาไทย
 
-n-terminal คือเทอร์มินัลบน Windows สำหรับใช้งาน Claude Code ที่แสดง**สระบน สระล่าง และวรรณยุกต์ภาษาไทยได้ถูกต้อง**
+s-terminal คือเทอร์มินัลบน Windows สำหรับใช้งาน Claude Code ที่แสดง**สระบน สระล่าง และวรรณยุกต์ภาษาไทยได้ถูกต้อง**
 (ตั้งค่า xterm.js แบบเดียวกับ terminal ใน VS Code) จัดแท็บตามโฟลเดอร์โปรเจกต์ จัดกลุ่มโปรเจกต์ได้ ใส่สีได้
 และจำโปรเจกต์กับเทอร์มินัลไว้ให้เมื่อเปิดใหม่
 
 ## Credits
 
-Created by **Atchari Wacheesat**.
+Created by **Samrid Somboon**.
+
+Based on [n-terminal](https://github.com/atchari/n-terminal), originally created by **Atchari Wacheesat**.
 
 Terminal setup adapted from [Visual Studio Code](https://github.com/microsoft/vscode) (MIT); see
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Built with [Electron](https://www.electronjs.org/),
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Built with [Tauri](https://tauri.app/),
 [xterm.js](https://xtermjs.org/), [node-pty](https://github.com/microsoft/node-pty), [React](https://react.dev/),
 [Zustand](https://github.com/pmndrs/zustand) and [CodeMirror](https://codemirror.net/).
 
 ## License
 
-[MIT](LICENSE) © 2026 Atchari Wacheesat
+[MIT](LICENSE) © 2026 Samrid Somboon; n-terminal © 2026 Atchari Wacheesat

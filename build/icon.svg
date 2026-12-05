@@ -1,34 +1,41 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <!--
-    n-terminal app icon. A prompt chevron, the Thai letter ก with its tone mark (ไม้โท) sitting
-    exactly where it belongs, and a cursor. The Thai glyphs use "Leelawadee UI" (ships with
-    Windows); build/icon.png and build/icon.ico are rendered from this file by `npm run icon`.
+    s-terminal app icon (2026-12-05). A prompt chevron, the Thai letter ส ("s", as in สัมฤทธิ์)
+    with ไม้หันอากาศ (ั) sitting exactly where it belongs, and a cursor. The Thai glyphs use
+    "Leelawadee UI" (ships with Windows). build/icon.png is rendered from this file and the small
+    sizes from build/icon-small.svg (see README → App icon), then `npm run icon`.
   -->
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2A2D35"/>
-      <stop offset="1" stop-color="#121419"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16485A"/>
+      <stop offset="0.55" stop-color="#0E2A3A"/>
+      <stop offset="1" stop-color="#0A1724"/>
     </linearGradient>
     <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#FB923C"/>
-      <stop offset="1" stop-color="#EA580C"/>
+      <stop offset="0" stop-color="#6EF2D8"/>
+      <stop offset="1" stop-color="#22C3EE"/>
     </linearGradient>
+    <radialGradient id="glow" cx="0.3" cy="0.2" r="0.8">
+      <stop offset="0" stop-color="#5EEAD4" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#5EEAD4" stop-opacity="0"/>
+    </radialGradient>
   </defs>
 
   <!-- Tile -->
   <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#bg)"/>
-  <rect x="66" y="66" width="892" height="892" rx="198" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="4"/>
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#glow)"/>
+  <rect x="66" y="66" width="892" height="892" rx="198" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="4"/>
 
   <!-- Prompt chevron -->
-  <polyline points="232,372 378,512 232,652" fill="none" stroke="url(#accent)" stroke-width="80"
+  <polyline points="214,386 346,512 214,638" fill="none" stroke="url(#accent)" stroke-width="76"
             stroke-linecap="round" stroke-linejoin="round"/>
 
-  <!-- ก้ : the whole cluster in orange, then ก on top in white, so only the tone mark stays orange -->
-  <g font-family="Leelawadee UI, Tahoma, sans-serif" font-weight="700" font-size="440">
-    <text x="450" y="700" fill="url(#accent)">ก้</text>
-    <text x="450" y="700" fill="#F5F5F5">ก</text>
+  <!-- สั : the whole cluster in the accent, then ส on top in white, so only the vowel mark stays colored -->
+  <g font-family="Leelawadee UI, Tahoma, sans-serif" font-weight="700" font-size="470">
+    <text x="418" y="712" fill="url(#accent)">สั</text>
+    <text x="418" y="712" fill="#F4FBFF">ส</text>
   </g>
 
   <!-- Cursor -->
-  <rect x="742" y="652" width="96" height="48" rx="10" fill="#F5F5F5" fill-opacity="0.9"/>
+  <rect x="736" y="664" width="100" height="48" rx="12" fill="url(#accent)"/>
 </svg>

@@ -1,19 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <!--
-    Simplified n-terminal icon for 16–24 px (taskbar, title bar, tab strip): larger tile, bigger
+    Simplified s-terminal icon for 16–32 px (taskbar, title bar, tab strip): larger tile, bigger
     marks, no cursor. Same palette as build/icon.svg.
   -->
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2A2D35"/>
-      <stop offset="1" stop-color="#121419"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16485A"/>
+      <stop offset="1" stop-color="#0A1724"/>
     </linearGradient>
   </defs>
   <rect x="0" y="0" width="1024" height="1024" rx="190" fill="url(#bg)"/>
-  <polyline points="150,330 330,512 150,694" fill="none" stroke="#F97316" stroke-width="130"
+  <polyline points="140,340 310,512 140,684" fill="none" stroke="#5EEAD4" stroke-width="130"
             stroke-linecap="round" stroke-linejoin="round"/>
-  <g font-family="Leelawadee UI, Tahoma, sans-serif" font-weight="700" font-size="640">
-    <text x="420" y="860" fill="#F97316">ก้</text>
-    <text x="420" y="860" fill="#FFFFFF">ก</text>
+  <g font-family="Leelawadee UI, Tahoma, sans-serif" font-weight="700" font-size="660">
+    <text x="396" y="800" fill="#5EEAD4">สั</text>
+    <text x="396" y="800" fill="#FFFFFF">ส</text>
   </g>
 </svg>

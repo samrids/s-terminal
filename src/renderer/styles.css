@@ -1481,6 +1481,19 @@ body,
   color: #ffffff;
 }
 
+.about-credit-origin {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #2d2d2d;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.about-credit-origin b {
+  color: var(--fg);
+  font-weight: 600;
+}
+
 .about-versions {
   width: 100%;
   border-collapse: collapse;

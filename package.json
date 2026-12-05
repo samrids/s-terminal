@@ -1,9 +1,12 @@
 {
-  "name": "n-terminal-tauri",
-  "productName": "n-terminal-tauri",
+  "name": "s-terminal",
+  "productName": "s-terminal",
   "version": "0.1.0",
-  "description": "Tauri 2 port of n-terminal: a Windows terminal for Claude Code that renders Thai correctly",
-  "author": "Atchari Wacheesat",
+  "description": "s-terminal: a Windows terminal for Claude Code that renders Thai correctly (based on n-terminal)",
+  "author": "Samrid Somboon",
+  "contributors": [
+    "Atchari Wacheesat (original n-terminal)"
+  ],
   "private": true,
   "license": "MIT",
   "scripts": {

@@ -109,7 +109,7 @@ interface WorkspaceState {
   setTabColor(id: string, color: string | undefined): void;
 }
 
-/** A color set in n-terminal wins over the project's Peacock color. */
+/** A color set in s-terminal wins over the project's Peacock color. */
 export function projectColor(project: Project | undefined, peacock: Record<string, string>): string | undefined {
   return project ? (project.color ?? peacock[project.id]) : undefined;
 }

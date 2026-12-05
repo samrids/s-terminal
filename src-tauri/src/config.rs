@@ -202,8 +202,8 @@ struct State {
 
 pub struct ConfigStore {
     dir: PathBuf,
-    /// The Electron n-terminal's folder: its projects are copied once, on first run (read only).
-    legacy_dir: Option<PathBuf>,
+    /// Older config folders, newest first: the first one found is copied once, on first run (read only).
+    legacy: Vec<Legacy>,
     state: Mutex<State>,
     write_lock: Mutex<()>,
 }
@@ -222,9 +222,16 @@ fn import_legacy(raw: &Value) -> Value {
     config
 }
 
+/// A config folder of an older build.
+pub struct Legacy {
+    pub dir: PathBuf,
+    /// The Electron n-terminal: its font settings are replaced by this build's Thai-readable defaults.
+    pub electron: bool,
+}
+
 impl ConfigStore {
-    pub fn new(dir: PathBuf, legacy_dir: Option<PathBuf>) -> Self {
-        Self { dir, legacy_dir, state: Mutex::new(State { cache: None, dirty: false, generation: 0 }), write_lock: Mutex::new(()) }
+    pub fn new(dir: PathBuf, legacy: Vec<Legacy>) -> Self {
+        Self { dir, legacy, state: Mutex::new(State { cache: None, dirty: false, generation: 0 }), write_lock: Mutex::new(()) }
     }
 
     fn path(&self) -> PathBuf {
@@ -239,15 +246,17 @@ impl ConfigStore {
         let path = self.path();
         let (loaded, imported) = match read_json(&path) {
             Some(v) => (sanitize_config(&v), false),
-            None if !path.exists() => match self.legacy_dir.as_ref().and_then(|d| read_json(&d.join("config.json"))) {
-                Some(v) => (import_legacy(&v), true),
-                None => (default_config(), false),
-            },
+            None if !path.exists() => {
+                match self.legacy.iter().find_map(|l| read_json(&l.dir.join("config.json")).map(|v| (l, v))) {
+                    Some((l, v)) => (if l.electron { import_legacy(&v) } else { sanitize_config(&v) }, true),
+                    None => (default_config(), false),
+                }
+            }
             None => (default_config(), false),
         };
         st.cache = Some(loaded.clone());
         if imported {
-            // Write our own copy now, so the Electron file is read only once and never written.
+            // Write our own copy now, so the old file is read only once and never written.
             st.dirty = true;
             drop(st);
             self.flush("import");
@@ -363,7 +372,7 @@ mod tests {
         let old_text = serde_json::to_string(&old).unwrap();
         std::fs::write(legacy.join("config.json"), &old_text).unwrap();
 
-        let store = ConfigStore::new(dir.clone(), Some(legacy.clone()));
+        let store = ConfigStore::new(dir.clone(), vec![Legacy { dir: legacy.clone(), electron: true }]);
         let c = store.load();
         assert_eq!(c["projects"][0]["id"], "p1");
         assert_eq!(c["settings"]["fontFamily"], FONT_FAMILY);
@@ -373,7 +382,7 @@ mod tests {
 
         // Our own file wins from now on.
         std::fs::write(legacy.join("config.json"), "{}").unwrap();
-        let again = ConfigStore::new(dir, Some(legacy)).load();
+        let again = ConfigStore::new(dir, vec![Legacy { dir: legacy, electron: true }]).load();
         assert_eq!(again["projects"][0]["id"], "p1");
         std::fs::remove_dir_all(base).unwrap();
     }

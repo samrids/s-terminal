@@ -1,14 +1,14 @@
 [package]
-name = "n-terminal-tauri"
+name = "s-terminal"
 version = "0.1.0"
-description = "Tauri 2 port of n-terminal: a Windows terminal for Claude Code that renders Thai correctly"
-authors = ["Atchari Wacheesat"]
+description = "s-terminal: a Windows terminal for Claude Code that renders Thai correctly (based on n-terminal)"
+authors = ["Samrid Somboon", "Atchari Wacheesat (original n-terminal)"]
 license = "MIT"
 edition = "2021"
 rust-version = "1.80"
 
 [lib]
-name = "n_terminal_lib"
+name = "s_terminal_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

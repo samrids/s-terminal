@@ -68,7 +68,7 @@ pub fn build_env(locale: &str, app_version: &str) -> Vec<(String, String)> {
         env.retain(|(name, _)| !name.eq_ignore_ascii_case(k));
         env.push((k.to_string(), v));
     };
-    set("TERM_PROGRAM", "n-terminal".into());
+    set("TERM_PROGRAM", "s-terminal".into());
     set("TERM_PROGRAM_VERSION", app_version.into());
     let lang = std::env::var("LANG").unwrap_or_default();
     let utf = lang.ends_with(".UTF-8") || lang.ends_with(".utf8") || lang.contains(".euc");

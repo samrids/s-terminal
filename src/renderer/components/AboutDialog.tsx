@@ -8,9 +8,11 @@ interface Props {
   onClose(): void;
 }
 
-const AUTHOR = 'Atchari Wacheesat';
+const AUTHOR = 'Samrid Somboon';
+/** Started the project (n-terminal); s-terminal is built on it. */
+const ORIGINAL_AUTHOR = 'Atchari Wacheesat';
 
-/** Help → About: what n-terminal is, who made it, and the versions in use. */
+/** ☰ → About: what s-terminal is, who made it (and who started it), and the versions in use. */
 export function AboutDialog({ versions, onClose }: Props) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -42,13 +44,16 @@ export function AboutDialog({ versions, onClose }: Props) {
       >
         <img className="about-icon" src={appIcon} alt="" width={64} height={64} />
         <h2 id="about-title" className="about-title">
-          n-terminal-tauri
+          s-terminal
         </h2>
         <div className="about-version">Version {versions?.app ?? '…'}</div>
-        <p className="about-desc">A Windows terminal for Claude Code that renders Thai correctly. Tauri port of n-terminal.</p>
+        <p className="about-desc">A Windows terminal for Claude Code that renders Thai correctly.</p>
         <div className="about-credit">
           <span className="about-credit-label">Created by</span>
           <span className="about-credit-name">{AUTHOR}</span>
+          <span className="about-credit-origin">
+            Based on <b>n-terminal</b>, originally created by <b>{ORIGINAL_AUTHOR}</b>
+          </span>
         </div>
         <table className="about-versions">
           <tbody>
@@ -62,6 +67,8 @@ export function AboutDialog({ versions, onClose }: Props) {
         </table>
         <p className="about-legal">
           © 2026 {AUTHOR} · MIT License
+          <br />
+          n-terminal © 2026 {ORIGINAL_AUTHOR} (MIT)
           <br />
           Terminal setup adapted from Visual Studio Code (MIT).
         </p>

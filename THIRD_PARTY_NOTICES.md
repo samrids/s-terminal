@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-n-terminal includes code adapted from the following projects.
+s-terminal includes code adapted from the following projects.
 
 ## Visual Studio Code
 

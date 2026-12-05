@@ -34,6 +34,7 @@ use crate::git::GitDiff;
 pub const ENV_PIPE: &str = "NTERM_HOOK_PIPE";
 pub const ENV_SESSION: &str = "NTERM_SESSION_ID";
 pub const HOOK_ARG: &str = "--claude-hook";
+const PIPE_PREFIX: &str = r"\\.\pipe\s-terminal-";
 /// Tools that change a file. Their input has `file_path` (NotebookEdit: `notebook_path`).
 pub const EDIT_TOOLS: &str = "Edit|MultiEdit|Write|NotebookEdit";
 const MAX_MESSAGE: usize = 64 * 1024;
@@ -89,11 +90,11 @@ pub fn message_from_hook(session: &str, input: &Value) -> Option<HookMessage> {
     }
 }
 
-/// `n-terminal-tauri.exe --claude-hook`. Always exits 0 and prints nothing: a hook must never
+/// `s-terminal.exe --claude-hook`. Always exits 0 and prints nothing: a hook must never
 /// get in Claude's way, and stdout of a PreToolUse hook could be read as a decision.
 pub fn hook_main() -> i32 {
     let (Ok(pipe), Ok(session)) = (std::env::var(ENV_PIPE), std::env::var(ENV_SESSION)) else {
-        return 0; // Claude is not running inside n-terminal-tauri.
+        return 0; // Claude is not running inside s-terminal.
     };
     // Whatever happens, never hold Claude up for long.
     std::thread::spawn(|| {
@@ -120,7 +121,7 @@ fn wide(s: &str) -> Vec<u16> {
 /// Sends one message and waits for the app's one-byte ack, so a PreToolUse snapshot is taken
 /// before Claude writes the file.
 fn send(pipe: &str, msg: &HookMessage) -> std::io::Result<()> {
-    if !pipe.starts_with(r"\\.\pipe\n-terminal-tauri-") {
+    if !pipe.starts_with(PIPE_PREFIX) {
         return Ok(());
     }
     let body = serde_json::to_vec(msg)?;
@@ -302,7 +303,7 @@ impl EditTracker {
 
 /// Unique per app instance (a second instance never starts: single-instance plugin).
 pub fn pipe_name() -> String {
-    format!(r"\\.\pipe\n-terminal-tauri-{}-{}", std::process::id(), &uuid::Uuid::new_v4().simple().to_string()[..8])
+    format!("{PIPE_PREFIX}{}-{}", std::process::id(), &uuid::Uuid::new_v4().simple().to_string()[..8])
 }
 
 /// Accepts hook connections forever on a background thread. `handle` runs for each message
@@ -397,8 +398,11 @@ pub fn hook_command(exe: &Path) -> String {
     }
 }
 
+/// Our entries, including those of this app before it was renamed (n-terminal-tauri), which are replaced.
 fn is_ours(hook: &Value) -> bool {
-    hook.get("command").and_then(Value::as_str).is_some_and(|c| c.contains(HOOK_ARG) && c.contains("n-terminal-tauri"))
+    hook.get("command")
+        .and_then(Value::as_str)
+        .is_some_and(|c| c.contains(HOOK_ARG) && (c.contains("s-terminal") || c.contains("n-terminal-tauri")))
 }
 
 /// Our hook entries in `settings` point at `command`, with nothing else of the user's changed.
@@ -434,7 +438,7 @@ pub fn merge_hooks(settings: &Value, command: &str) -> Option<Value> {
 }
 
 /// Adds/updates our hook entries in Claude Code's user settings. The first time it changes the
-/// file it keeps a backup next to it (settings.json.n-terminal-tauri.bak).
+/// file it keeps a backup next to it (settings.json.s-terminal.bak).
 pub fn install(exe: &Path) -> Result<bool, String> {
     let path = claude_settings_path().ok_or("No home folder")?;
     let command = hook_command(exe);
@@ -452,13 +456,13 @@ pub fn install(exe: &Path) -> Result<bool, String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let backup = path.with_extension("json.n-terminal-tauri.bak");
+    let backup = path.with_extension("json.s-terminal.bak");
     if path.exists() && !backup.exists() {
         std::fs::copy(&path, &backup).map_err(|e| e.to_string())?;
     }
     let mut text = serde_json::to_string_pretty(&next).map_err(|e| e.to_string())?;
     text.push('\n');
-    let tmp = path.with_extension("json.n-terminal-tauri.tmp");
+    let tmp = path.with_extension("json.s-terminal.tmp");
     std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
     Ok(true)
@@ -468,7 +472,7 @@ pub fn install(exe: &Path) -> Result<bool, String> {
 mod tests {
     use super::*;
 
-    const CMD: &str = "D:/x/n-terminal-tauri.exe --claude-hook";
+    const CMD: &str = "D:/x/s-terminal.exe --claude-hook";
 
     #[test]
     fn adds_hooks_and_keeps_other_settings() {
@@ -527,8 +531,8 @@ mod tests {
 
     #[test]
     fn hook_command_quotes_only_paths_with_spaces() {
-        assert_eq!(hook_command(Path::new("C:\\a\\n-terminal-tauri.exe")), "C:/a/n-terminal-tauri.exe --claude-hook");
-        assert_eq!(hook_command(Path::new("C:\\Program Files\\n-terminal-tauri.exe")), "\"C:/Program Files/n-terminal-tauri.exe\" --claude-hook");
+        assert_eq!(hook_command(Path::new("C:\\a\\s-terminal.exe")), "C:/a/s-terminal.exe --claude-hook");
+        assert_eq!(hook_command(Path::new("C:\\Program Files\\s-terminal.exe")), "\"C:/Program Files/s-terminal.exe\" --claude-hook");
     }
 
     #[test]

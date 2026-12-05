@@ -72,7 +72,7 @@ export function AppMenu({ onSettings, onAbout, onClosed }: Props) {
           </button>
           <div className="context-menu-separator" />
           <button role="menuitem" className="context-menu-item" onClick={pick(onAbout)}>
-            <span>About n-terminal</span>
+            <span>About s-terminal</span>
           </button>
         </div>
       )}

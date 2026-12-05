@@ -105,7 +105,7 @@ export interface PtyCreateResult {
 }
 
 export interface VersionInfo {
-  /** n-terminal's own version. */
+  /** s-terminal's own version. */
   app: string;
   tauri: string;
   webview2: string;

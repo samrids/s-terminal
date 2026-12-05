@@ -1,6 +1,6 @@
 import { useWorkspace } from '../store/workspace-store';
 
-/** Re-read every project's Peacock color (read-only; n-terminal never writes .vscode files). */
+/** Re-read every project's Peacock color (VS Code or the user may have changed .vscode/settings.json). */
 export async function refreshPeacock(): Promise<void> {
   const { projects } = useWorkspace.getState();
   const entries = await Promise.all(
