@@ -64,7 +64,12 @@ export interface AppSettings {
   sidebarWidth: number;
   /** Windows notifications when Claude needs you or finishes, in a terminal you aren't looking at. */
   notifications: boolean;
+  /** System-wide shortcut that shows/hides the window; one of GLOBAL_HOTKEYS ("" = off). */
+  globalHotkey: string;
 }
+
+/** The show/hide shortcuts Settings offers (same list as src-tauri/src/hotkey.rs). */
+export const GLOBAL_HOTKEYS = ['', 'Ctrl+Alt+T', 'Ctrl+Alt+Space', 'Win+Alt+T', 'Win+`'] as const;
 
 export const SIDEBAR_MIN_WIDTH = 160;
 export const SIDEBAR_MAX_WIDTH = 640;
@@ -126,6 +131,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   useConptyDll: true,
   sidebarWidth: 240,
   notifications: true,
+  globalHotkey: 'Ctrl+Alt+T',
 };
 
 export const DEFAULT_CONFIG: AppConfig = {

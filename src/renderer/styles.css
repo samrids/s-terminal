@@ -39,7 +39,9 @@ body,
 }
 
 .terminal-view {
-  width: 100%;
+  /* Left gutter for the command marks (VS Code keeps one too). */
+  margin-left: 8px;
+  width: calc(100% - 8px);
   height: 100%;
 }
 
@@ -1935,4 +1937,51 @@ body,
   .tab-progress.indeterminate {
     animation: none;
   }
+}
+
+/* ---- Command marks (dots in the terminal's left gutter, from VS Code's shell integration) ---- */
+.xterm .xterm-decoration.cmd-mark {
+  width: 12px !important;
+  margin-left: -14px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.xterm .xterm-decoration.cmd-mark::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  transform: translateY(-50%);
+}
+
+.cmd-mark.running::before {
+  border: 1.5px solid #8b8b8b;
+}
+
+.cmd-mark.neutral::before,
+.cmd-mark.ok::before {
+  background: #5a8fd6;
+}
+
+.cmd-mark.failed::before {
+  background: #f14c4c;
+}
+
+.cmd-mark:hover::before {
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.15);
+}
+
+.xterm .xterm-decoration.cmd-flash {
+  background: rgba(0, 120, 212, 0.18);
+  box-shadow: inset 2px 0 0 #3794ff;
+  pointer-events: none;
+}
+
+.settings-hint.settings-error {
+  color: #f48771;
 }

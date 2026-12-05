@@ -8,6 +8,7 @@ mod config;
 mod conpty;
 mod fsvc;
 mod git;
+mod hotkey;
 mod peacock;
 mod pty;
 mod shell;
@@ -42,6 +43,7 @@ struct AppState {
     close_confirmed: AtomicBool,
     edits: Arc<EditTracker>,
     turns: TurnWatcher,
+    hotkey: hotkey::Hotkey,
 }
 
 impl AppState {
@@ -162,6 +164,12 @@ fn app_versions(app: tauri::AppHandle) -> VersionInfo {
 #[tauri::command]
 fn app_set_dirty(state: State<'_, AppState>, count: usize) {
     state.dirty.store(count, Ordering::SeqCst);
+}
+
+/// The system-wide show/hide shortcut ("" = off); only the choices Settings offers.
+#[tauri::command]
+fn app_set_hotkey(app: tauri::AppHandle, state: State<'_, AppState>, hotkey: String) -> CmdResult<()> {
+    state.hotkey.set(&app, &hotkey)
 }
 
 /// A Windows toast ("Claude needs you" / "Claude finished") plus a taskbar flash. Clicking the
@@ -590,6 +598,16 @@ pub fn run() {
                 let _ = w.set_focus();
             }
         }))
+        // The show/hide shortcut (Settings); registered by app_set_hotkey.
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        hotkey::toggle_window(app);
+                    }
+                })
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
@@ -614,6 +632,7 @@ pub fn run() {
                 close_confirmed: AtomicBool::new(false),
                 edits,
                 turns,
+                hotkey: hotkey::Hotkey::default(),
             });
             create_window(&handle)?;
             Ok(())
@@ -631,6 +650,7 @@ pub fn run() {
             app_versions,
             app_set_dirty,
             app_notify,
+            app_set_hotkey,
             clipboard_read,
             clipboard_write,
             shell_reveal,

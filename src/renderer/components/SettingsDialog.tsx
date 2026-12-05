@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import { DEFAULT_SETTINGS } from '../../shared/types';
+import { DEFAULT_SETTINGS, GLOBAL_HOTKEYS } from '../../shared/types';
 import type { AppSettings, RendererKind, ShellKind } from '../../shared/types';
 
 interface Props {
   settings: AppSettings;
+  /** The show/hide shortcut could not be registered. */
+  hotkeyError?: string;
   onChange(patch: Partial<AppSettings>): void;
   onClose(): void;
 }
@@ -64,7 +66,7 @@ function NumberField(props: {
 }
 
 /** ☰ → Settings (Ctrl+,). Changes apply right away, like VS Code. */
-export function SettingsDialog({ settings, onChange, onClose }: Props) {
+export function SettingsDialog({ settings, hotkeyError, onChange, onClose }: Props) {
   // The font is applied on Enter / leaving the field, not on every keystroke (each one relayouts every terminal).
   const [font, setFont] = useState(settings.fontFamily);
   const [seenFont, setSeenFont] = useState(settings.fontFamily);
@@ -176,6 +178,27 @@ export function SettingsDialog({ settings, onChange, onClose }: Props) {
             </select>
           </label>
           <div className="settings-hint">For new terminals. Open terminals keep their shell.</div>
+        </section>
+
+        <section className="settings-section">
+          <h3>Window</h3>
+          <label className="settings-row">
+            <span className="settings-label">Show / hide</span>
+            <select value={settings.globalHotkey} onChange={(e) => onChange({ globalHotkey: e.target.value })}>
+              {GLOBAL_HOTKEYS.map((h) => (
+                <option key={h} value={h}>
+                  {h === '' ? 'Off' : h}
+                </option>
+              ))}
+            </select>
+          </label>
+          {hotkeyError ? (
+            <div className="settings-hint settings-error">{hotkeyError}</div>
+          ) : (
+            <div className="settings-hint">
+              Works from any app: brings s-terminal to the front, or minimizes it when it is already in front.
+            </div>
+          )}
         </section>
 
         <section className="settings-section">

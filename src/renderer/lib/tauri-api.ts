@@ -96,6 +96,7 @@ const api: NTermApi = {
     setDirtyCount: (count) => fire('app_set_dirty', { count }),
     notify: (tabId, title, body) => invoke('app_notify', { tabId, title, body }),
     onNotificationClick: (cb) => subscribe(notificationListeners, cb),
+    setHotkey: (hotkey) => invoke('app_set_hotkey', { hotkey }),
   },
   shell: {
     reveal: (path) => invoke('shell_reveal', { path }),

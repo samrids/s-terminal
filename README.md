@@ -46,6 +46,10 @@ See [`docs/vscode-terminal-notes.md`](docs/vscode-terminal-notes.md) and [`docs/
 - **Claude status and notifications**: every terminal tab (and its project in the sidebar) shows whether Claude is
   working (spinner), **waiting for you** (amber: a permission prompt or a question) or finished (✓). When that happens
   in a terminal you aren't looking at, a Windows notification pops up; click it to jump there.
+- **Command marks** (like VS Code): a dot next to every command shows whether it succeeded or failed; click it to copy
+  the command or its output, and use `Ctrl+↑` / `Ctrl+↓` to jump between commands.
+- **Show/hide from anywhere**: `Ctrl+Alt+T` (changeable in Settings) brings s-terminal to the front from any app, or
+  minimizes it.
 - **Progress on tabs**: programs that report progress with OSC 9;4 (e.g. winget) draw a bar on their tab.
 - **Settings** (☰ → Settings…, `Ctrl+,`): font, font size, line height, default shell, renderer and ConPTY, applied live.
 
@@ -90,6 +94,8 @@ npm run dev
 | `Ctrl+S` | Save the open file |
 | `Ctrl+F` | Find in terminal |
 | `Ctrl+,` | Settings |
+| `Ctrl+↑` / `Ctrl+↓` | Previous / next command |
+| `Ctrl+Alt+T` (anywhere in Windows) | Show / hide s-terminal (changeable in Settings) |
 
 `Ctrl+C` is sent to the shell as an interrupt (it does not copy).
 

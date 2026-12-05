@@ -31,6 +31,7 @@ fn default_settings() -> Value {
         "useConptyDll": true,
         "sidebarWidth": 240,
         "notifications": true,
+        "globalHotkey": crate::hotkey::DEFAULT,
     })
 }
 
@@ -90,6 +91,10 @@ pub fn sanitize_settings(raw: Option<&Value>) -> Value {
         "renderer": pick("renderer", renderer_ok),
         "useConptyDll": pick("useConptyDll", s.get("useConptyDll").is_some_and(Value::is_boolean)),
         "notifications": pick("notifications", s.get("notifications").is_some_and(Value::is_boolean)),
+        "globalHotkey": pick(
+            "globalHotkey",
+            s.get("globalHotkey").and_then(Value::as_str).is_some_and(|h| crate::hotkey::CHOICES.contains(&h)),
+        ),
         "sidebarWidth": match positive(s.get("sidebarWidth")) {
             Some(w) => json!(w.clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH).round() as i64),
             None => d["sidebarWidth"].clone(),

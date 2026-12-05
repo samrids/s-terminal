@@ -80,18 +80,53 @@ pub fn build_env(locale: &str, app_version: &str) -> Vec<(String, String)> {
 }
 
 /// Wraps whatever prompt the user's profile defined (oh-my-posh etc. keep working) so it reports
-/// the working directory with OSC 9;9 (the sequence Windows Terminal uses) on every prompt.
+/// the working directory with OSC 9;9 (the sequence Windows Terminal uses) on every prompt, and
+/// marks commands like VS Code's shell integration (OSC 633: A prompt start, B input start,
+/// E command line, C executed, D;<0|1> finished), which the renderer turns into command marks
+/// (src/renderer/lib/command-marks.ts). Modelled on VS Code's shellIntegration.ps1 (MIT).
 const POWERSHELL_SCRIPT: &str = r#"
 if (-not $Global:__NTermPromptWrapped) {
   $Global:__NTermPromptWrapped = $true
   $Global:__NTermOriginalPrompt = $function:prompt
+  $Global:__NTermLastHistoryId = -1
   function Global:prompt {
+    # Read the last command's status before anything else changes $?.
+    $failed = -not $Global:?
+    Set-StrictMode -Off
+    $e = [char]27
+    $last = Get-History -Count 1
+    $pre = ''
+    if ($Global:__NTermLastHistoryId -ne -1) {
+      if ($last -and $last.Id -ne $Global:__NTermLastHistoryId) {
+        $pre = "$e]633;D;$([int]$failed)$e\"
+      } else {
+        # Nothing new ran (empty line, Ctrl+C at the prompt).
+        $pre = "$e]633;D$e\"
+      }
+    }
+    $Global:__NTermLastHistoryId = if ($last) { $last.Id } else { 0 }
     $out = & $Global:__NTermOriginalPrompt
     $loc = $ExecutionContext.SessionState.Path.CurrentLocation
+    $cwd = ''
     if ($loc.Provider.Name -eq 'FileSystem') {
-      "$([char]27)]9;9;`"$($loc.ProviderPath)`"$([char]27)\" + $out
-    } else {
-      $out
+      $cwd = "$e]9;9;`"$($loc.ProviderPath)`"$e\"
+    }
+    "$pre$e]633;A$e\$cwd" + $out + "$e]633;B$e\"
+  }
+  if (Get-Command PSConsoleHostReadLine -ErrorAction SilentlyContinue) {
+    $Global:__NTermOriginalReadLine = $function:PSConsoleHostReadLine
+    function Global:PSConsoleHostReadLine {
+      $line = & $Global:__NTermOriginalReadLine
+      $e = [char]27
+      $sb = New-Object System.Text.StringBuilder
+      foreach ($ch in ([string]$line).ToCharArray()) {
+        if ($ch -eq '\') { [void]$sb.Append('\\') }
+        elseif ($ch -eq ';') { [void]$sb.Append('\x3b') }
+        elseif ([int]$ch -lt 32) { [void]$sb.Append(('\x{0:x2}' -f [int]$ch)) }
+        else { [void]$sb.Append($ch) }
+      }
+      [Console]::Write("$e]633;E;$($sb.ToString())$e\$e]633;C$e\")
+      $line
     }
   }
 }
@@ -124,6 +159,12 @@ pub fn is_powershell(exe: &str) -> bool {
     name == "pwsh.exe" || name == "powershell.exe"
 }
 
+/// cmd's PROMPT ($e = ESC, $P = current drive and path): the working directory (OSC 9;9) and the
+/// prompt / input marks (OSC 633 A / B). cmd cannot report exit codes or when a command starts.
+fn cmd_prompt(prev: &str) -> String {
+    format!("$e]633;A$e\\$e]9;9;$P$e\\{prev}$e]633;B$e\\")
+}
+
 pub fn launch(kind: ShellKind, exe: &str, mut env: Vec<(String, String)>) -> ShellLaunch {
     if is_powershell(exe) {
         // Same pattern as VS Code (-noexit -command ...). -EncodedCommand avoids command-line quoting
@@ -132,14 +173,13 @@ pub fn launch(kind: ShellKind, exe: &str, mut env: Vec<(String, String)>) -> She
         return ShellLaunch { args: vec!["-NoExit".into(), "-EncodedCommand".into(), base64(&utf16)], env };
     }
     if kind == ShellKind::Cmd {
-        // $e = ESC, $P = current drive and path.
         let prev = env
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case("PROMPT"))
             .map(|(_, v)| v.clone())
             .unwrap_or_else(|| "$P$G".into());
         env.retain(|(k, _)| !k.eq_ignore_ascii_case("PROMPT"));
-        env.push(("PROMPT".into(), format!("$e]9;9;$P$e\\{prev}")));
+        env.push(("PROMPT".into(), cmd_prompt(&prev)));
     }
     ShellLaunch { args: vec![], env }
 }
@@ -155,6 +195,13 @@ mod tests {
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn cmd_prompt_marks_the_prompt() {
+        assert_eq!(cmd_prompt("$P$G"), "$e]633;A$e\\$e]9;9;$P$e\\$P$G$e]633;B$e\\");
+        let env = launch(ShellKind::Cmd, "C:\\Windows\\System32\\cmd.exe", vec![("Prompt".into(), "$N$G".into())]).env;
+        assert_eq!(env, vec![("PROMPT".to_string(), cmd_prompt("$N$G"))]);
     }
 
     #[test]

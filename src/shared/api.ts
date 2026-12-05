@@ -41,6 +41,8 @@ export interface NTermApi {
     /** Windows toast + taskbar flash; clicking the toast fires onNotificationClick(tabId). */
     notify(tabId: string, title: string, body: string): Promise<void>;
     onNotificationClick(cb: (tabId: string) => void): Unsubscribe;
+    /** Register the system-wide show/hide shortcut ("" = none). Rejects when another app owns it. */
+    setHotkey(hotkey: string): Promise<void>;
   };
   project: {
     /** VS Code Peacock color from <root>/.vscode/settings.json (read-only), or null. */

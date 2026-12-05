@@ -41,6 +41,8 @@ export function App() {
   const [picker, setPicker] = useState<{ kind: 'group' | 'project' | 'tab'; id: string; x: number; y: number } | undefined>();
   const [aboutOpen, setAboutOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Why the show/hide shortcut could not be registered (shown in Settings). */
+  const [hotkeyError, setHotkeyError] = useState<string | undefined>();
   const closePicker = useCallback(() => setPicker(undefined), []);
   /** Width while the sidebar edge is being dragged (saved to settings on release). */
   const [dragWidth, setDragWidth] = useState<number | undefined>();
@@ -157,6 +159,17 @@ export function App() {
       st.removeGroup(id);
     }
   }, []);
+
+  // The system-wide show/hide shortcut follows the setting.
+  useEffect(() => {
+    if (!loaded) {
+      return;
+    }
+    window.nterm.app.setHotkey(settings.globalHotkey).then(
+      () => setHotkeyError(undefined),
+      (e: unknown) => setHotkeyError(String(e)),
+    );
+  }, [loaded, settings.globalHotkey]);
 
   // "Claude finished" marks are cleared once you look at that terminal.
   useEffect(() => {
@@ -529,6 +542,7 @@ export function App() {
       {settingsOpen && (
         <SettingsDialog
           settings={settings}
+          hotkeyError={hotkeyError}
           onChange={updateSettings}
           onClose={() => {
             setSettingsOpen(false);

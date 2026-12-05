@@ -13,6 +13,10 @@ s-terminal includes code adapted from the following projects.
   - `src-tauri/src/pty.rs`, `src-tauri/src/shell.rs` (ported from the former `src/main/pty-manager.ts`) — spawn options, kill/spawn throttle, data flush before kill, flow-control constants, env keys
     (from `src/vs/platform/terminal/node/terminalProcess.ts`, `src/vs/platform/terminal/common/terminalDataBuffering.ts`,
     `src/vs/workbench/contrib/terminal/common/terminalEnvironment.ts`)
+  - `src-tauri/src/shell.rs` (PowerShell prompt hook) and `src/renderer/lib/command-marks.ts` — the OSC 633 shell
+    integration protocol, value escaping and the prompt / `PSConsoleHostReadLine` wrapping approach
+    (from `src/vs/workbench/contrib/terminal/common/scripts/shellIntegration.ps1` and the command decorations of
+    `src/vs/workbench/contrib/terminal/browser/xterm/decorationAddon.ts`)
 
 ```
 MIT License

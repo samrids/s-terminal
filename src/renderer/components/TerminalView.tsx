@@ -7,9 +7,12 @@ import { registerCwdTracking } from '../lib/cwd-tracking';
 import { DRAG_PATH, formatPathForShell } from '../lib/path-drop';
 import { registerFileLinks } from '../lib/file-links';
 import type { FileLinkTarget } from '../lib/file-links';
+import { registerCommandMarks } from '../lib/command-marks';
 import { registerProgress } from '../lib/osc-progress';
 import type { TermProgress } from '../lib/osc-progress';
 import { useClaudeStatus } from '../store/claude-status-store';
+import { ContextMenu } from './ContextMenu';
+import type { MenuItem } from './ContextMenu';
 import { TerminalFind } from './TerminalFind';
 
 export interface TerminalStatus {
@@ -72,6 +75,8 @@ export function TerminalView(props: Props) {
   const [find, setFind] = useState<{ handle: XtermHandle; token: number } | undefined>(undefined);
   // A path from the file tree is being dragged over this terminal.
   const [dropping, setDropping] = useState(false);
+  // Menu of a command mark (the dot in the left gutter).
+  const [cmdMenu, setCmdMenu] = useState<{ x: number; y: number; items: MenuItem[] } | undefined>(undefined);
 
   useEffect(() => {
     callbacksRef.current = { onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress };
@@ -154,6 +159,20 @@ export function TerminalView(props: Props) {
       (target) => callbacksRef.current.onOpenFile?.(target),
     );
     registerProgress(term, (p) => callbacksRef.current.onProgress?.(p));
+    const marks = registerCommandMarks(term, (cmd, x, y) => {
+      const copy = (text: string): void => void window.nterm.clipboard.writeText(text);
+      const items: MenuItem[] = [];
+      if (cmd.command) {
+        const command = cmd.command;
+        items.push({ label: 'Copy command', onSelect: () => copy(command) });
+      }
+      const output = marks.output(cmd);
+      items.push({
+        label: output ? 'Copy output' : 'Copy output (empty)',
+        onSelect: () => copy(output),
+      });
+      setCmdMenu({ x, y, items });
+    });
     registerCwdTracking(term, (path) => {
       cwdNow = path;
       callbacksRef.current.onCwd?.(path);
@@ -172,6 +191,14 @@ export function TerminalView(props: Props) {
         return true;
       }
       const key = ev.key.toLowerCase();
+      // Ctrl+Up / Ctrl+Down: previous / next command (VS Code). While a command runs (e.g. claude)
+      // the keys belong to it.
+      if (ev.ctrlKey && !ev.altKey && !ev.shiftKey && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') && !marks.isRunning()) {
+        if (marks.scrollToCommand(ev.key === 'ArrowUp' ? -1 : 1)) {
+          ev.preventDefault();
+          return false;
+        }
+      }
       // Ctrl+F opens find instead of reaching the shell (VS Code default).
       if (ev.ctrlKey && !ev.altKey && !ev.shiftKey && key === 'f') {
         setFind((f) => ({ handle, token: (f?.token ?? 0) + 1 }));
@@ -199,6 +226,7 @@ export function TerminalView(props: Props) {
     });
 
     term.onData((data) => {
+      marks.resetNavigation();
       if (sessionId) {
         window.nterm.pty.write(sessionId, data);
         // Typing answers Claude's permission prompt / question.
@@ -284,6 +312,7 @@ export function TerminalView(props: Props) {
         clearTimeout(startupFallback);
       }
       ro.disconnect();
+      marks.dispose();
       detach?.();
       if (sessionId) {
         killQuietly(sessionId);
@@ -341,6 +370,17 @@ export function TerminalView(props: Props) {
       }}
     >
       <div ref={containerRef} className="terminal-view" />
+      {cmdMenu && (
+        <ContextMenu
+          x={cmdMenu.x}
+          y={cmdMenu.y}
+          items={cmdMenu.items}
+          onClose={() => {
+            setCmdMenu(undefined);
+            handleRef.current?.term.focus();
+          }}
+        />
+      )}
       {find && (
         <TerminalFind term={find.handle.term} search={find.handle.search} focusToken={find.token} onClose={closeFind} />
       )}
