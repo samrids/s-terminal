@@ -1,5 +1,6 @@
 import type {
   AppConfig,
+  ClaudeDiff,
   ClaudeEditEvent,
   DirEntry,
   GitDiff,
@@ -81,7 +82,7 @@ export interface NTermApi {
   claude: {
     onEdit(cb: (e: ClaudeEditEvent) => void): Unsubscribe;
     /** The file before Claude's first edit in that session vs. the file now. */
-    diff(sessionId: string, path: string): Promise<GitDiff>;
+    diff(sessionId: string, path: string): Promise<ClaudeDiff>;
     /** Drop the kept copies (one file, or all of the session). */
     forget(sessionId: string, path?: string): void;
   };

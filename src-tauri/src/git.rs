@@ -336,6 +336,14 @@ pub enum GitDiff {
     TooLarge,
 }
 
+/// The file as committed in HEAD (None = not in HEAD). The "before" side of a file Claude
+/// changed without the Edit/Write tools (no copy was kept).
+pub async fn head_text(root: &Path, rel_path: &str) -> Option<String> {
+    let lock = repo_lock(root);
+    let _g = lock.lock().await;
+    show_blob(root, &format!("HEAD:{}", rel_path.replace('\\', "/"))).await
+}
+
 async fn show_blob(root: &Path, spec: &str) -> Option<String> {
     let r = local(root, &["show", spec]).await;
     (r.code == 0).then_some(r.stdout)

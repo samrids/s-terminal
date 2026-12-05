@@ -17,7 +17,17 @@ export interface Tab extends TabState {
    * (relPath is then only a label).
    */
   diff?: { relPath: string; staged: boolean; claudeSession?: string };
+  /** File tabs: move the cursor to this position (1-based); a new token re-applies it. */
+  reveal?: FileReveal;
 }
+
+export interface FileReveal {
+  line: number;
+  col?: number;
+  token: number;
+}
+
+let revealToken = 0;
 
 export const isFileTab = (t: Tab): boolean => t.kind === 'file';
 
@@ -84,7 +94,8 @@ interface WorkspaceState {
   setCwd(id: string, cwd: string): void;
   toggleSidebar(): void;
   /** Open a file in its project (or focus the tab if it is already open). */
-  openFile(projectId: string | null, path: string): string;
+  /** Opens (or activates) a file tab; `at` moves the cursor to that line/column. */
+  openFile(projectId: string | null, path: string, at?: { line: number; col?: number }): string;
   setDirty(id: string, dirty: boolean): void;
   toggleFiles(projectId: string): void;
   toggleGit(projectId: string): void;
@@ -441,10 +452,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set({ sidebarVisible: !get().sidebarVisible });
   },
 
-  openFile(projectId, path) {
+  openFile(projectId, path, at) {
     const lower = path.toLowerCase();
+    const reveal = at ? { ...at, token: ++revealToken } : undefined;
     const existing = get().tabs.find((t) => t.kind === 'file' && t.filePath?.toLowerCase() === lower);
     if (existing) {
+      if (reveal) {
+        set({ tabs: patch(get().tabs, existing.id, (t) => ({ ...t, reveal })) });
+      }
       get().activate(existing.id);
       return existing.id;
     }
@@ -465,6 +480,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       order: group.length > 0 ? Math.max(...group.map((t) => t.order)) + 1 : 0,
       started: false,
       dirty: false,
+      reveal,
     };
     set({ tabs: [...tabs, tab] });
     get().activate(tab.id);

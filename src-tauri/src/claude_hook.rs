@@ -10,7 +10,7 @@
 //! Before the first edit of a file in a session the app keeps a copy of the file, so the
 //! renderer can show what Claude changed (snapshot -> current file) as a side-by-side diff.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::windows::io::FromRawHandle;
@@ -58,8 +58,8 @@ pub struct HookMessage {
 #[serde(rename_all = "camelCase")]
 pub struct EditEvent {
     pub session_id: String,
-    /// "pre" (about to edit / waiting for permission), "post" (edited), "stop" (turn finished or
-    /// a new prompt was sent: nothing is being edited any more).
+    /// "pre" (about to edit / waiting for permission), "post" (edited), "stop" (turn finished),
+    /// "prompt" (the user sent a new prompt: a new turn starts).
     pub phase: &'static str,
     pub tool: Option<String>,
     pub path: Option<String>,
@@ -169,6 +169,37 @@ enum Snapshot {
 pub struct EditTracker {
     /// session id -> lowercased path -> content before Claude's first edit.
     snapshots: Mutex<HashMap<String, HashMap<String, Snapshot>>>,
+    /// session id -> lowercased paths reported to the renderer (hook or turn watcher).
+    reported: Mutex<HashMap<String, HashSet<String>>>,
+}
+
+/// What the "before" side of a Claude diff is.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeDiff {
+    #[serde(flatten)]
+    pub diff: GitDiff,
+    /// "snapshot" = copy kept before Claude's first Edit/Write, "git" = HEAD (file changed
+    /// another way, e.g. through Bash), "none" = no earlier version known.
+    pub base: &'static str,
+}
+
+/// Result of looking up a reported file.
+pub enum Lookup {
+    /// A copy was kept: the diff is complete.
+    Ready(GitDiff),
+    /// Changed without a hook (turn watcher): the caller finds an earlier version (git).
+    NoCopy,
+}
+
+/// The file as it is now, or the diff to show when it is not text.
+pub fn read_current(p: &Path) -> Result<String, GitDiff> {
+    match read_snapshot(p) {
+        Snapshot::Text(t) => Ok(t),
+        Snapshot::Missing => Ok(String::new()),
+        Snapshot::Binary => Err(GitDiff::Binary),
+        Snapshot::TooLarge => Err(GitDiff::TooLarge),
+    }
 }
 
 fn key(p: &Path) -> String {
@@ -214,39 +245,55 @@ impl EditTracker {
         map.insert(k, read_snapshot(path));
     }
 
-    /// Before (first edit in this session) vs. now. Only for files a hook reported, so the
-    /// renderer cannot use this to read arbitrary files.
-    pub fn diff(&self, session: &str, path: &str) -> Result<GitDiff, String> {
+    /// Marks a file as reported to the renderer for this session (allows its diff).
+    pub fn report(&self, session: &str, path: &Path) {
+        let mut all = self.reported.lock();
+        let set = all.entry(session.to_string()).or_default();
+        if set.len() < MAX_SNAPSHOTS_PER_SESSION * 4 {
+            set.insert(key(path));
+        }
+    }
+
+    /// Before (first edit in this session) vs. now. Only for files reported for that session,
+    /// so the renderer cannot use this to read arbitrary files.
+    pub fn lookup(&self, session: &str, path: &str) -> Result<Lookup, String> {
         let p = fsvc::normalize(Path::new(path));
+        let k = key(&p);
+        if !self.reported.lock().get(session).is_some_and(|s| s.contains(&k)) {
+            return Err("No edits recorded for this file".into());
+        }
         let original = {
             let all = self.snapshots.lock();
-            match all.get(session).and_then(|m| m.get(&key(&p))) {
-                None => return Err("No edits recorded for this file".into()),
-                Some(Snapshot::Binary) => return Ok(GitDiff::Binary),
-                Some(Snapshot::TooLarge) => return Ok(GitDiff::TooLarge),
+            match all.get(session).and_then(|m| m.get(&k)) {
+                None => return Ok(Lookup::NoCopy),
+                Some(Snapshot::Binary) => return Ok(Lookup::Ready(GitDiff::Binary)),
+                Some(Snapshot::TooLarge) => return Ok(Lookup::Ready(GitDiff::TooLarge)),
                 Some(Snapshot::Missing) => String::new(),
                 Some(Snapshot::Text(t)) => t.clone(),
             }
         };
-        let modified = match read_snapshot(&p) {
-            Snapshot::Text(t) => t,
-            Snapshot::Missing => String::new(),
-            Snapshot::Binary => return Ok(GitDiff::Binary),
-            Snapshot::TooLarge => return Ok(GitDiff::TooLarge),
-        };
-        Ok(GitDiff::Text { original, modified })
+        Ok(Lookup::Ready(match read_current(&p) {
+            Ok(modified) => GitDiff::Text { original, modified },
+            Err(d) => d,
+        }))
     }
 
     /// Drops one file's copy, or every copy of the session (`path` = None).
     pub fn forget(&self, session: &str, path: Option<&str>) {
         let mut all = self.snapshots.lock();
+        let mut reported = self.reported.lock();
         match path {
             None => {
                 all.remove(session);
+                reported.remove(session);
             }
             Some(p) => {
+                let k = key(&fsvc::normalize(Path::new(p)));
                 if let Some(m) = all.get_mut(session) {
-                    m.remove(&key(&fsvc::normalize(Path::new(p))));
+                    m.remove(&k);
+                }
+                if let Some(s) = reported.get_mut(session) {
+                    s.remove(&k);
                 }
             }
         }
@@ -523,19 +570,21 @@ mod tests {
         std::fs::write(&f, "before\n").unwrap();
         let t = EditTracker::default();
         let p = f.to_string_lossy().to_string();
-        assert!(t.diff("s", &p).is_err());
+        assert!(t.lookup("s", &p).is_err()); // never reported: refused
+        t.report("s", &f);
+        assert!(matches!(t.lookup("s", &p), Ok(Lookup::NoCopy)));
         t.snapshot("s", &f);
         std::fs::write(&f, "after\n").unwrap();
         t.snapshot("s", &f); // second edit keeps the first copy
-        match t.diff("s", &p).unwrap() {
-            GitDiff::Text { original, modified } => {
+        match t.lookup("s", &p).unwrap() {
+            Lookup::Ready(GitDiff::Text { original, modified }) => {
                 assert_eq!(original, "before\n");
                 assert_eq!(modified, "after\n");
             }
             _ => panic!("expected text"),
         }
         t.forget("s", None);
-        assert!(t.diff("s", &p).is_err());
+        assert!(t.lookup("s", &p).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

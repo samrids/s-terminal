@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { DirEntry } from '../../shared/types';
 import { watchDir } from '../lib/fs-watch';
+import { DRAG_PATH } from '../lib/path-drop';
 import { useClaudeFileMarks } from '../store/claude-edits-store';
 import { ContextMenu } from './ContextMenu';
 import { FileIcon, FolderIcon } from './FileIcon';
@@ -102,6 +103,13 @@ function DirChildren({ dir, depth, expanded, toggle, activeKey, marks, onOpenFil
               className={`tree-row ${e.kind}${active ? ' active' : ''}${e.name.startsWith('.') ? ' dotfile' : ''}`}
               style={indent}
               title={e.path}
+              draggable
+              onDragStart={(ev) => {
+                // Drop onto a terminal to type the path there.
+                ev.dataTransfer.setData(DRAG_PATH, e.path);
+                ev.dataTransfer.setData('text/plain', e.path);
+                ev.dataTransfer.effectAllowed = 'copy';
+              }}
               onClick={() => (e.kind === 'dir' ? toggle(e.path) : onOpenFile(e.path))}
               onContextMenu={(ev) => {
                 ev.preventDefault();

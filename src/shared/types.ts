@@ -239,13 +239,20 @@ export interface ClaudeEditEvent {
   /** PTY session of the terminal Claude runs in. */
   sessionId: string;
   /**
-   * pre = about to edit (or waiting for permission), post = edited,
-   * stop = Claude finished its turn or the user sent a new prompt (nothing is being edited).
+   * pre = about to edit (or waiting for permission), post = edited (Edit/Write, or a file that
+   * changed while Claude was working), stop = Claude finished its turn, prompt = the user sent a
+   * new prompt (a new turn starts).
    */
-  phase: 'pre' | 'post' | 'stop';
+  phase: 'pre' | 'post' | 'stop' | 'prompt';
   tool: string | null;
-  /** Absolute path (null for stop). */
+  /** Absolute path (null for stop / prompt). */
   path: string | null;
 }
 
 export type GitDiff = { kind: 'text'; original: string; modified: string } | { kind: 'binary' } | { kind: 'tooLarge' };
+
+/**
+ * What Claude changed in a file. base: "snapshot" = copy kept before Claude's first Edit/Write,
+ * "git" = last commit (the file changed another way, e.g. through Bash), "none" = no earlier version.
+ */
+export type ClaudeDiff = GitDiff & { base: 'snapshot' | 'git' | 'none' };

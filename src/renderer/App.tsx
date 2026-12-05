@@ -313,6 +313,7 @@ export function App() {
                 settings={settings}
                 visible={tab.id === ws.activeTabId}
                 focusToken={focusToken}
+                reveal={tab.reveal}
                 onDirty={(d) => ws.setDirty(tab.id, d)}
               />
             ))}
@@ -359,6 +360,13 @@ export function App() {
                   onCwd={(cwd) => {
                     ws.setCwd(tab.id, cwd);
                     ws.setAutoTitle(tab.id, folderName(cwd));
+                  }}
+                  onOpenFile={({ path, line, col }) => {
+                    // The file's own project if it has one in the sidebar, else this terminal's.
+                    const lower = path.toLowerCase();
+                    const owner = ws.projects.find((p) => lower.startsWith(`${p.path.toLowerCase().replace(/[\\/]+$/, '')}\\`));
+                    ws.openFile(owner?.id ?? tab.projectId, path, line ? { line, col } : undefined);
+                    refocus();
                   }}
                   onTitle={(title) => {
                     if (isUsefulTitle(title)) {

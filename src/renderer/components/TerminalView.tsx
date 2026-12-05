@@ -4,6 +4,9 @@ import { createXterm } from '../lib/xterm-setup';
 import type { ActiveRenderer, XtermHandle } from '../lib/xterm-setup';
 import { ackData, attachSession } from '../lib/pty-bus';
 import { registerCwdTracking } from '../lib/cwd-tracking';
+import { DRAG_PATH, formatPathForShell } from '../lib/path-drop';
+import { registerFileLinks } from '../lib/file-links';
+import type { FileLinkTarget } from '../lib/file-links';
 import { TerminalFind } from './TerminalFind';
 
 export interface TerminalStatus {
@@ -23,6 +26,8 @@ interface Callbacks {
   onExit?: (exitCode: number) => void;
   /** The shell reported a new working directory (OSC 9;9 / OSC 7). */
   onCwd?: (cwd: string) => void;
+  /** A file path in the output was Ctrl+clicked. */
+  onOpenFile?: (target: FileLinkTarget) => void;
 }
 
 interface Props extends Callbacks {
@@ -50,7 +55,7 @@ function killQuietly(id: string): void {
  */
 export function TerminalView(props: Props) {
   const { settings, cwd, shell, fallbackCwd, startupCommand, visible, focusToken } = props;
-  const { onStatus, onTitle, onReady, onExit, onCwd } = props;
+  const { onStatus, onTitle, onReady, onExit, onCwd, onOpenFile } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<XtermHandle | undefined>(undefined);
   const fitRef = useRef<(() => void) | undefined>(undefined);
@@ -60,10 +65,12 @@ export function TerminalView(props: Props) {
   const spawnRef = useRef({ cwd, shell, fallbackCwd, startupCommand });
   // Open find widget; `token` is bumped by every Ctrl+F to refocus its input.
   const [find, setFind] = useState<{ handle: XtermHandle; token: number } | undefined>(undefined);
+  // A path from the file tree is being dragged over this terminal.
+  const [dropping, setDropping] = useState(false);
 
   useEffect(() => {
-    callbacksRef.current = { onStatus, onTitle, onReady, onExit, onCwd };
-  }, [onStatus, onTitle, onReady, onExit, onCwd]);
+    callbacksRef.current = { onStatus, onTitle, onReady, onExit, onCwd, onOpenFile };
+  }, [onStatus, onTitle, onReady, onExit, onCwd, onOpenFile]);
 
   // Created once on mount; settings changes are applied live below.
   useEffect(() => {
@@ -85,6 +92,8 @@ export function TerminalView(props: Props) {
 
     let disposed = false;
     let sessionId: string | undefined;
+    // Where relative paths in the output are resolved from: the shell's latest reported folder.
+    let cwdNow = '';
     let detach: (() => void) | undefined;
 
     // The startup command (e.g. "claude") is typed only once the shell shows its first prompt.
@@ -134,7 +143,13 @@ export function TerminalView(props: Props) {
     });
 
     term.onTitleChange((title) => callbacksRef.current.onTitle?.(title));
+    registerFileLinks(
+      term,
+      () => cwdNow,
+      (target) => callbacksRef.current.onOpenFile?.(target),
+    );
     registerCwdTracking(term, (path) => {
+      cwdNow = path;
       callbacksRef.current.onCwd?.(path);
       // Our prompt hook reports the cwd while drawing the prompt: the shell is ready for input.
       if (pendingStartup) {
@@ -219,6 +234,7 @@ export function TerminalView(props: Props) {
         const id = res.sessionId;
         sessionId = id;
         status.useConptyDll = res.useConptyDll;
+        cwdNow = res.cwd;
         handle.onProcessReady(res.windowsPty, res.useConptyDll, (d) => window.nterm.pty.write(id, d));
         callbacksRef.current.onReady?.(res.cwd, id);
         detach = attachSession(
@@ -282,7 +298,34 @@ export function TerminalView(props: Props) {
   }, []);
 
   return (
-    <div className="terminal-pane" style={{ display: visible ? 'block' : 'none' }}>
+    <div
+      className={`terminal-pane${dropping ? ' drop-target' : ''}`}
+      style={{ display: visible ? 'block' : 'none' }}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes(DRAG_PATH)) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+          setDropping(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) {
+          setDropping(false);
+        }
+      }}
+      onDrop={(e) => {
+        setDropping(false);
+        const path = e.dataTransfer.getData(DRAG_PATH);
+        const term = handleRef.current?.term;
+        if (!path || !term) {
+          return;
+        }
+        e.preventDefault();
+        // Typed, not run (like VS Code). Pasted so Claude Code sees it as one paste.
+        term.paste(formatPathForShell(path, shell ?? settings.defaultShell));
+        term.focus();
+      }}
+    >
       <div ref={containerRef} className="terminal-view" />
       {find && (
         <TerminalFind term={find.handle.term} search={find.handle.search} focusToken={find.token} onClose={closeFind} />

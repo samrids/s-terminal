@@ -3,6 +3,7 @@
 //! and every payload is validated here, as in the Electron build.
 
 mod claude_hook;
+mod claude_watch;
 mod config;
 mod conpty;
 mod fsvc;
@@ -25,7 +26,8 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
-use claude_hook::EditTracker;
+use claude_hook::{EditTracker, Lookup};
+use claude_watch::TurnWatcher;
 use config::ConfigStore;
 use fsvc::DirWatchers;
 use pty::{PtyCreateOptions, PtyEvent, PtyManager};
@@ -39,6 +41,7 @@ struct AppState {
     dirty: AtomicUsize,
     close_confirmed: AtomicBool,
     edits: Arc<EditTracker>,
+    turns: TurnWatcher,
 }
 
 impl AppState {
@@ -110,6 +113,7 @@ fn pty_kill(state: State<'_, AppState>, id: String) -> CmdResult<()> {
         return Err("Unknown sessionId".into());
     }
     state.ptys.kill(&id);
+    state.turns.end(&id);
     Ok(())
 }
 
@@ -309,10 +313,40 @@ async fn git_diff(state: State<'_, AppState>, dir: String, path: String, staged:
 
 // ---- Claude Code edits (see claude_hook.rs) ----
 
+/// `prefix` + the rest of `path`, compared without case (Windows paths).
+fn strip_prefix_ci(path: &Path, prefix: &Path) -> Option<String> {
+    let (p, r) = (path.to_string_lossy(), prefix.to_string_lossy());
+    let r = r.trim_end_matches(['\\', '/']);
+    let rest = p.get(r.len()..)?;
+    (p[..r.len()].eq_ignore_ascii_case(r) && rest.starts_with(['\\', '/'])).then(|| rest[1..].to_string())
+}
+
 #[tauri::command]
-async fn claude_edit_diff(state: State<'_, AppState>, session_id: String, path: String) -> CmdResult<git::GitDiff> {
+async fn claude_edit_diff(state: State<'_, AppState>, session_id: String, path: String) -> CmdResult<claude_hook::ClaudeDiff> {
     let edits = state.edits.clone();
-    tauri::async_runtime::spawn_blocking(move || edits.diff(&session_id, &path)).await.map_err(|e| e.to_string())?
+    let p = path.clone();
+    let lookup = tauri::async_runtime::spawn_blocking(move || edits.lookup(&session_id, &p)).await.map_err(|e| e.to_string())??;
+    let diff = match lookup {
+        Lookup::Ready(diff) => return Ok(claude_hook::ClaudeDiff { diff, base: "snapshot" }),
+        Lookup::NoCopy => {
+            // Changed another way (e.g. Bash): compare with the last commit, if there is one.
+            let file = fsvc::normalize(Path::new(&path));
+            let modified = match claude_hook::read_current(&file) {
+                Ok(text) => text,
+                Err(diff) => return Ok(claude_hook::ClaudeDiff { diff, base: "none" }),
+            };
+            if let Some(dir) = file.parent().filter(|d| d.is_dir()) {
+                if let Some(root) = git::repo_root(dir).await {
+                    if let Some(rel) = strip_prefix_ci(&file, &root) {
+                        let original = git::head_text(&root, &rel).await.unwrap_or_default();
+                        return Ok(claude_hook::ClaudeDiff { diff: git::GitDiff::Text { original, modified }, base: "git" });
+                    }
+                }
+            }
+            git::GitDiff::Text { original: String::new(), modified }
+        }
+    };
+    Ok(claude_hook::ClaudeDiff { diff, base: "none" })
 }
 
 #[tauri::command]
@@ -325,23 +359,70 @@ pub fn claude_hook_main() -> i32 {
     claude_hook::hook_main()
 }
 
+/// Files changed during a Claude turn without the Edit/Write tools (see claude_watch.rs).
+fn start_turn_watcher(handle: &tauri::AppHandle, ptys: Arc<PtyManager>, edits: Arc<EditTracker>) -> TurnWatcher {
+    let emitter = handle.clone();
+    TurnWatcher::new(move |session, path| {
+        if !ptys.has(session) {
+            return;
+        }
+        edits.report(session, path);
+        let _ = emitter.emit(
+            "claude:edit",
+            claude_hook::EditEvent {
+                session_id: session.to_string(),
+                phase: "post",
+                tool: Some("watch".into()),
+                path: Some(path.to_string_lossy().into_owned()),
+            },
+        );
+    })
+}
+
 /// Receives the hook's messages: keeps a copy of a file before Claude's first edit of it, then
-/// tells the renderer which terminal is editing which file.
-fn start_claude_hook(handle: &tauri::AppHandle, ptys: Arc<PtyManager>, edits: Arc<EditTracker>, pipe: String) {
+/// tells the renderer which terminal is editing which file. A prompt starts watching the folder
+/// Claude runs in (if it is inside a project in the sidebar) until Stop.
+fn start_claude_hook(
+    handle: &tauri::AppHandle,
+    ptys: Arc<PtyManager>,
+    edits: Arc<EditTracker>,
+    turns: TurnWatcher,
+    config: Arc<ConfigStore>,
+    pipe: String,
+) {
     let emitter = handle.clone();
     claude_hook::start_server(pipe, move |msg| {
         if !ptys.has(&msg.session) {
             return;
         }
+        match msg.event.as_str() {
+            "UserPromptSubmit" => {
+                // A new turn: "before" copies are taken again from now on (the renderer clears
+                // its list on the "prompt" event). Done here, before the hook's ack, so no
+                // copy of this turn can be dropped by a late clear.
+                edits.forget(&msg.session, None);
+                if let Some(cwd) = msg.cwd.as_deref().and_then(|c| fsvc::assert_in_project(c, &config.project_roots()).ok()) {
+                    turns.start(&msg.session, &cwd);
+                }
+            }
+            "Stop" => turns.stop(&msg.session),
+            _ => {}
+        }
         let path = msg.path.as_deref().and_then(|p| claude_hook::resolve_path(p, msg.cwd.as_deref()));
+        if let Some(p) = &path {
+            turns.note_hook(&msg.session, p, msg.event == "PreToolUse");
+            edits.report(&msg.session, p);
+        }
         let phase = match msg.event.as_str() {
             "PreToolUse" => "pre",
             "PostToolUse" => "post",
-            // A new prompt also ends any edit still shown (denied permission, Esc / Ctrl+C).
-            "Stop" | "UserPromptSubmit" => "stop",
+            "Stop" => "stop",
+            // A new turn: the renderer clears the list (and anything stuck: denied permission,
+            // Esc / Ctrl+C).
+            "UserPromptSubmit" => "prompt",
             _ => return,
         };
-        if phase != "stop" && path.is_none() {
+        if matches!(phase, "pre" | "post") && path.is_none() {
             return;
         }
         if let (Some(p), "pre") = (&path, phase) {
@@ -464,16 +545,19 @@ pub fn run() {
             let pipe = claude_hook::pipe_name();
             let ptys = Arc::new(PtyManager::new(conpty_dir, version, Some(pipe.clone())));
             let edits = Arc::new(EditTracker::default());
-            start_claude_hook(&handle, ptys.clone(), edits.clone(), pipe);
+            let config = Arc::new(ConfigStore::new(config_dir(), Some(legacy_config_dir())));
+            let turns = start_turn_watcher(&handle, ptys.clone(), edits.clone());
+            start_claude_hook(&handle, ptys.clone(), edits.clone(), turns.clone(), config.clone(), pipe);
             app.manage(AppState {
                 ptys,
-                config: Arc::new(ConfigStore::new(config_dir(), Some(legacy_config_dir()))),
+                config,
                 watchers: DirWatchers::new(move |dir, name| {
                     let _ = emitter.emit("fs:changed", (dir, name));
                 }),
                 dirty: AtomicUsize::new(0),
                 close_confirmed: AtomicBool::new(false),
                 edits,
+                turns,
             });
             create_window(&handle)?;
             Ok(())

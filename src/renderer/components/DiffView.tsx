@@ -34,13 +34,19 @@ export function DiffView({ projectDir, filePath, relPath, staged, claudeSession,
   const lastRef = useRef<{ original: string; modified: string } | undefined>(undefined);
   const [state, setState] = useState<State>({ kind: 'loading' });
   const [identical, setIdentical] = useState(false);
+  /** Claude diffs: what the left side is. */
+  const [base, setBase] = useState<'snapshot' | 'git' | 'none'>('snapshot');
 
   const load = useCallback(async () => {
     let diff;
     try {
-      diff = claudeSession
-        ? await window.nterm.claude.diff(claudeSession, filePath)
-        : await window.nterm.git.diff(projectDir, relPath, staged);
+      if (claudeSession) {
+        const d = await window.nterm.claude.diff(claudeSession, filePath);
+        setBase(d.base);
+        diff = d;
+      } else {
+        diff = await window.nterm.git.diff(projectDir, relPath, staged);
+      }
     } catch (e) {
       setState({ kind: 'error', message: String(e) });
       return;
@@ -115,7 +121,24 @@ export function DiffView({ projectDir, filePath, relPath, staged, claudeSession,
   return (
     <div className="file-view diff-view" style={style}>
       <div className="diff-header">
-        <span className="diff-side">{claudeSession ? 'Before Claude' : staged ? 'HEAD' : 'Index'}</span>
+        <span
+          className="diff-side"
+          title={
+            claudeSession && base !== 'snapshot'
+              ? 'Claude changed this file without its Edit/Write tools (e.g. through a command), so no copy was kept before the change'
+              : undefined
+          }
+        >
+          {claudeSession
+            ? base === 'git'
+              ? 'Last commit (HEAD)'
+              : base === 'none'
+                ? 'No earlier copy'
+                : 'Before Claude'
+            : staged
+              ? 'HEAD'
+              : 'Index'}
+        </span>
         <span className="diff-path">{relPath}</span>
         <span className="diff-side">{claudeSession ? 'Now' : staged ? 'Index (staged)' : 'Working tree'}</span>
       </div>

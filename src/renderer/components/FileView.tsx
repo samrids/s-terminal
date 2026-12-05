@@ -5,6 +5,7 @@ import { EditorState, Prec, Text } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { oneDark } from '@codemirror/theme-one-dark';
 import type { AppSettings } from '../../shared/types';
+import type { FileReveal } from '../store/workspace-store';
 import { basename, dirname, watchDir } from '../lib/fs-watch';
 import { languageFor } from '../lib/editor-languages';
 import { editorTheme } from '../lib/editor-theme';
@@ -14,6 +15,8 @@ interface Props {
   settings: AppSettings;
   visible: boolean;
   focusToken?: number;
+  /** Put the cursor here (e.g. a Ctrl+clicked `file:line` in a terminal). */
+  reveal?: FileReveal;
   onDirty(dirty: boolean): void;
 }
 
@@ -60,7 +63,7 @@ function minimalChange(oldText: string, newText: string): { from: number; to: nu
 
 
 /** One editor per open file. Hidden with CSS when the tab isn't active (keeps undo history). */
-export function FileView({ path, settings, visible, focusToken, onDirty }: Props) {
+export function FileView({ path, settings, visible, focusToken, reveal, onDirty }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | undefined>(undefined);
   const savedRef = useRef<Saved>({ doc: Text.empty, eol: '\n', bom: false });
@@ -68,6 +71,7 @@ export function FileView({ path, settings, visible, focusToken, onDirty }: Props
   /** The file changed on disk while we had unsaved edits, and the user hasn't decided yet. */
   const conflictRef = useRef(false);
   const onDirtyRef = useRef(onDirty);
+  const revealedRef = useRef<number | undefined>(undefined);
   const [status, setStatus] = useState<Status>({ kind: 'loading' });
   const [banner, setBanner] = useState<Banner>();
   const [saveError, setSaveError] = useState<string | undefined>();
@@ -227,6 +231,22 @@ export function FileView({ path, settings, visible, focusToken, onDirty }: Props
       viewRef.current?.focus();
     }
   }, [visible, focusToken, status.kind]);
+
+  // Once the text is loaded, move to the requested line/column (each reveal token once).
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !reveal || status.kind !== 'text' || revealedRef.current === reveal.token) {
+      return;
+    }
+    revealedRef.current = reveal.token;
+    const { doc } = view.state;
+    const line = doc.line(Math.min(Math.max(1, reveal.line), doc.lines));
+    const pos = line.from + Math.min(Math.max(0, (reveal.col ?? 1) - 1), line.length);
+    view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
+    if (visible) {
+      view.focus();
+    }
+  }, [reveal, status.kind, visible]);
 
   const reloadFromDisk = (diskText: string): void => {
     const view = viewRef.current;

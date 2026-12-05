@@ -43,6 +43,18 @@ body,
   height: 100%;
 }
 
+/* A path from the file tree is being dragged over the terminal. */
+.terminal-pane.drop-target::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 120, 212, 0.12);
+  outline: 1px dashed #0078d4;
+  outline-offset: -1px;
+  pointer-events: none;
+  z-index: 5;
+}
+
 /* Find widget (VS Code Dark Modern editorWidget / inputOption colors). */
 .terminal-find {
   position: absolute;
