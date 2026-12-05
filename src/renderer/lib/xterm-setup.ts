@@ -18,6 +18,8 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { WebLinksAddon } from '@xterm/addon-web-links';
+import { SearchAddon } from '@xterm/addon-search';
+import type { ISearchOptions } from '@xterm/addon-search';
 import '@xterm/xterm/css/xterm.css';
 import type { AppSettings, WindowsPtyInfo } from '../../shared/types';
 import { ensureCanvasFontLeadingWhitespaceFix } from './terminal-font-rendering';
@@ -52,6 +54,17 @@ const THEME: ITheme = {
 };
 
 /**
+ * Find highlights: VS Code Dark Modern find colors. The addon needs opaque #RRGGBB backgrounds, so
+ * editor.findMatchHighlightBackground (#EA5C0055) is pre-blended onto the terminal background.
+ */
+export const SEARCH_DECORATIONS: NonNullable<ISearchOptions['decorations']> = {
+  matchBackground: '#5e2f10',
+  matchOverviewRuler: '#d18616',
+  activeMatchBackground: '#9e6a03',
+  activeMatchColorOverviewRuler: '#a0a0a0',
+};
+
+/**
  * Mirrors XtermTerminal._suggestedRendererType: once WebGL fails, later terminals in 'auto' mode
  * go straight to the DOM renderer.
  */
@@ -60,6 +73,7 @@ let suggestedRendererType: 'dom' | undefined;
 export interface XtermHandle {
   readonly term: Terminal;
   readonly fit: FitAddon;
+  readonly search: SearchAddon;
   open(container: HTMLElement): void;
   /** Call once the PTY has been spawned (VS Code: onProcessReady). */
   onProcessReady(windowsPty: WindowsPtyInfo | undefined, useConptyDll: boolean, writeToPty: (data: string) => void): void;
@@ -118,6 +132,9 @@ export function createXterm(initialSettings: AppSettings): XtermHandle {
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.loadAddon(new WebLinksAddon((_e, uri) => window.open(uri, '_blank')));
+  // VS Code terminal.integrated find: highlights are capped at 1000 matches.
+  const search = new SearchAddon({ highlightLimit: 1000 });
+  term.loadAddon(search);
 
   let webglAddon: WebglAddon | undefined;
   let contextLossListener: IDisposable | undefined;
@@ -190,6 +207,7 @@ export function createXterm(initialSettings: AppSettings): XtermHandle {
   return {
     term,
     fit,
+    search,
     get activeRenderer() {
       return active;
     },

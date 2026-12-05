@@ -1,9 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AppSettings, ShellKind } from '../../shared/types';
 import { createXterm } from '../lib/xterm-setup';
 import type { ActiveRenderer, XtermHandle } from '../lib/xterm-setup';
 import { ackData, attachSession } from '../lib/pty-bus';
 import { registerCwdTracking } from '../lib/cwd-tracking';
+import { TerminalFind } from './TerminalFind';
 
 export interface TerminalStatus {
   renderer: ActiveRenderer;
@@ -57,6 +58,8 @@ export function TerminalView(props: Props) {
   const settingsRef = useRef(settings);
   // cwd/shell only seed the spawn; later prop changes (e.g. the resolved cwd) must not respawn.
   const spawnRef = useRef({ cwd, shell, fallbackCwd, startupCommand });
+  // Open find widget; `token` is bumped by every Ctrl+F to refocus its input.
+  const [find, setFind] = useState<{ handle: XtermHandle; token: number } | undefined>(undefined);
 
   useEffect(() => {
     callbacksRef.current = { onStatus, onTitle, onReady, onExit, onCwd };
@@ -146,6 +149,12 @@ export function TerminalView(props: Props) {
         return true;
       }
       const key = ev.key.toLowerCase();
+      // Ctrl+F opens find instead of reaching the shell (VS Code default).
+      if (ev.ctrlKey && !ev.altKey && !ev.shiftKey && key === 'f') {
+        setFind((f) => ({ handle, token: (f?.token ?? 0) + 1 }));
+        ev.preventDefault();
+        return false;
+      }
       if (ev.ctrlKey && !ev.altKey && key === 'c' && (ev.shiftKey || term.hasSelection())) {
         if (term.hasSelection()) {
           void window.nterm.clipboard.writeText(term.getSelection());
@@ -267,5 +276,17 @@ export function TerminalView(props: Props) {
     }
   }, [visible, focusToken]);
 
-  return <div ref={containerRef} className="terminal-view" style={{ display: visible ? 'block' : 'none' }} />;
+  const closeFind = useCallback(() => {
+    setFind(undefined);
+    handleRef.current?.term.focus();
+  }, []);
+
+  return (
+    <div className="terminal-pane" style={{ display: visible ? 'block' : 'none' }}>
+      <div ref={containerRef} className="terminal-view" />
+      {find && (
+        <TerminalFind term={find.handle.term} search={find.handle.search} focusToken={find.token} onClose={closeFind} />
+      )}
+    </div>
+  );
 }
