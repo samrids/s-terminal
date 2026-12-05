@@ -164,6 +164,51 @@ fn app_set_dirty(state: State<'_, AppState>, count: usize) {
     state.dirty.store(count, Ordering::SeqCst);
 }
 
+/// A Windows toast ("Claude needs you" / "Claude finished") plus a taskbar flash. Clicking the
+/// toast brings the window forward and tells the renderer which tab to show
+/// ("notification:clicked"). The renderer decides when (only for terminals the user isn't looking at).
+#[tauri::command]
+fn app_notify(app: tauri::AppHandle, tab_id: String, title: String, body: String) -> CmdResult<()> {
+    let id_ok = (1..=64).contains(&tab_id.len()) && tab_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if !id_ok {
+        return Err("Invalid tab id".into());
+    }
+    let title: String = title.chars().take(120).collect();
+    let body: String = body.chars().take(300).collect();
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
+    }
+    // Installed builds: the Start menu shortcut carries our AppUserModelID (= the bundle
+    // identifier, set by the NSIS installer). Dev builds have no shortcut, so borrow PowerShell's
+    // (as tauri-plugin-notification does); an exe run straight from targetelease shows nothing.
+    let app_id = if cfg!(debug_assertions) {
+        tauri_winrt_notification::Toast::POWERSHELL_APP_ID.to_string()
+    } else {
+        app.config().identifier.clone()
+    };
+    std::thread::spawn(move || {
+        let clicked = app.clone();
+        let result = tauri_winrt_notification::Toast::new(&app_id)
+            .title(&title)
+            .text1(&body)
+            .sound(None)
+            .on_activated(move |_| {
+                if let Some(w) = clicked.get_webview_window("main") {
+                    let _ = w.unminimize();
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+                let _ = clicked.emit("notification:clicked", tab_id.clone());
+                Ok(())
+            })
+            .show();
+        if let Err(e) = result {
+            eprintln!("notification: {e}");
+        }
+    });
+    Ok(())
+}
+
 #[tauri::command]
 fn clipboard_read(app: tauri::AppHandle) -> String {
     app.clipboard().read_text().unwrap_or_default()
@@ -374,6 +419,8 @@ fn start_turn_watcher(handle: &tauri::AppHandle, ptys: Arc<PtyManager>, edits: A
                 phase: "post",
                 tool: Some("watch".into()),
                 path: Some(path.to_string_lossy().into_owned()),
+                detail: None,
+                text: None,
             },
         );
     })
@@ -405,7 +452,7 @@ fn start_claude_hook(
                     turns.start(&msg.session, &cwd);
                 }
             }
-            "Stop" => turns.stop(&msg.session),
+            "Stop" | "SessionEnd" => turns.stop(&msg.session),
             _ => {}
         }
         let path = msg.path.as_deref().and_then(|p| claude_hook::resolve_path(p, msg.cwd.as_deref()));
@@ -420,6 +467,9 @@ fn start_claude_hook(
             // A new turn: the renderer clears the list (and anything stuck: denied permission,
             // Esc / Ctrl+C).
             "UserPromptSubmit" => "prompt",
+            // Claude waits for the user (permission prompt, a question from an MCP server, ...).
+            "PermissionRequest" | "Notification" => "attention",
+            "SessionEnd" => "end",
             _ => return,
         };
         if matches!(phase, "pre" | "post") && path.is_none() {
@@ -435,6 +485,8 @@ fn start_claude_hook(
                 phase,
                 tool: msg.tool,
                 path: path.map(|p| p.to_string_lossy().into_owned()),
+                detail: msg.detail,
+                text: msg.text,
             },
         );
     });
@@ -578,6 +630,7 @@ pub fn run() {
             dialog_pick_folder,
             app_versions,
             app_set_dirty,
+            app_notify,
             clipboard_read,
             clipboard_write,
             shell_reveal,

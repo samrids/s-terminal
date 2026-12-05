@@ -43,6 +43,10 @@ See [`docs/vscode-terminal-notes.md`](docs/vscode-terminal-notes.md) and [`docs/
   changed (the file before Claude's first edit of it vs. now). This uses a Claude Code hook that the app adds to
   `~/.claude/settings.json` on start (a backup is kept as `settings.json.s-terminal.bak`; entries of the old n-terminal-tauri build are replaced); the hook does nothing
   when Claude runs outside the app.
+- **Claude status and notifications**: every terminal tab (and its project in the sidebar) shows whether Claude is
+  working (spinner), **waiting for you** (amber: a permission prompt or a question) or finished (✓). When that happens
+  in a terminal you aren't looking at, a Windows notification pops up; click it to jump there.
+- **Progress on tabs**: programs that report progress with OSC 9;4 (e.g. winget) draw a bar on their tab.
 - **Settings** (☰ → Settings…, `Ctrl+,`): font, font size, line height, default shell, renderer and ConPTY, applied live.
 
 ## Requirements

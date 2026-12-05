@@ -7,6 +7,8 @@ import { describeSync, useGitSyncPolling, useProjectSync } from '../store/git-sy
 import { effectiveColor, projectColor, samePath, tabsOf } from '../store/workspace-store';
 import type { Tab } from '../store/workspace-store';
 import { ClaudeEdits } from './ClaudeEdits';
+import { ClaudeStatusIcon } from './ClaudeStatusIcon';
+import { summarize, useClaudeStatus } from '../store/claude-status-store';
 import { ContextMenu } from './ContextMenu';
 import type { MenuItem } from './ContextMenu';
 import { EditableTitle } from './EditableTitle';
@@ -149,6 +151,7 @@ export function Sidebar(props: Props) {
   const [editingProjectId, setEditingProjectId] = useState<string | undefined>();
   const [editingGroupId, setEditingGroupId] = useState<string | undefined>();
   const onScroll = useFadingScrollbar();
+  const claudeStatus = useClaudeStatus((s) => s.byTab);
   useGitSyncPolling(projects.map((p) => p.path));
   const [dragging, setDragging] = useState<Dragging | undefined>();
   /**
@@ -199,6 +202,7 @@ export function Sidebar(props: Props) {
           onCancel={() => setEditingTabId(undefined)}
         />
         {where && <span className="side-tab-where">{where}</span>}
+        <ClaudeStatusIcon status={claudeStatus[tab.id]} />
         {!tab.started && <span className="side-tab-idle" title="Not started yet — click to start" />}
         <button
           className="icon-btn side-tab-close"
@@ -293,6 +297,8 @@ export function Sidebar(props: Props) {
 
   const renderProject = (project: Project) => {
     const projectTabs = terminalsOf(project.id);
+    // The most urgent Claude status among its terminals (waiting > done > working).
+    const projectStatus = summarize(projectTabs.map((t) => claudeStatus[t.id]));
     const selected = activeProjectId === project.id;
     const pColor = projectColor(project, peacock);
     const fromPeacock = !project.color && peacock[project.id] !== undefined;
@@ -367,6 +373,7 @@ export function Sidebar(props: Props) {
             }}
             onCancel={() => setEditingProjectId(undefined)}
           />
+          <ClaudeStatusIcon status={projectStatus} prefix={projectTabs.find((t) => claudeStatus[t.id] === projectStatus)?.title} />
           <SyncBadge dir={project.path} />
           {project.collapsed && projectTabs.length > 0 && <span className="project-count">{projectTabs.length}</span>}
           <button

@@ -38,6 +38,9 @@ export interface NTermApi {
     versions(): Promise<VersionInfo>;
     /** Tell main how many files have unsaved changes (it asks before closing the window). */
     setDirtyCount(count: number): void;
+    /** Windows toast + taskbar flash; clicking the toast fires onNotificationClick(tabId). */
+    notify(tabId: string, title: string, body: string): Promise<void>;
+    onNotificationClick(cb: (tabId: string) => void): Unsubscribe;
   };
   project: {
     /** VS Code Peacock color from <root>/.vscode/settings.json (read-only), or null. */

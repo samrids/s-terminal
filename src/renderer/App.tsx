@@ -12,8 +12,10 @@ import { Sidebar } from './components/Sidebar';
 import { TabBar } from './components/TabBar';
 import { TerminalView } from './components/TerminalView';
 import type { TerminalStatus } from './components/TerminalView';
+import type { TermProgress } from './lib/osc-progress';
 import { refreshPeacock } from './lib/peacock';
 import { startClaudeEdits, useClaudeEdits } from './store/claude-edits-store';
+import { startClaudeStatus, useClaudeStatus } from './store/claude-status-store';
 import { persistNow, useConfigStore } from './store/config-store';
 import { folderName, tabsOf, useWorkspace } from './store/workspace-store';
 
@@ -32,6 +34,8 @@ export function App() {
   const ws = useWorkspace();
   const [versions, setVersions] = useState<VersionInfo | undefined>();
   const [statuses, setStatuses] = useState<Record<string, TerminalStatus>>({});
+  /** OSC 9;4 progress per terminal tab. */
+  const [progress, setProgress] = useState<Record<string, TermProgress>>({});
   const [focusToken, setFocusToken] = useState(0);
   const refocus = useCallback(() => setFocusToken((n) => n + 1), []);
   const [picker, setPicker] = useState<{ kind: 'group' | 'project' | 'tab'; id: string; x: number; y: number } | undefined>();
@@ -43,6 +47,7 @@ export function App() {
 
   useEffect(() => {
     startClaudeEdits();
+    startClaudeStatus();
     void load().then(() => {
       useWorkspace.getState().hydrate(useConfigStore.getState().config);
       void refreshPeacock();
@@ -82,6 +87,15 @@ export function App() {
       }
       useWorkspace.getState().closeTab(id);
       useClaudeEdits.getState().unregister(id);
+      useClaudeStatus.getState().remove(id);
+      setProgress((p) => {
+        if (!p[id]) {
+          return p;
+        }
+        const next = { ...p };
+        delete next[id];
+        return next;
+      });
       setStatuses((s) => {
         const next = { ...s };
         delete next[id];
@@ -143,6 +157,29 @@ export function App() {
       st.removeGroup(id);
     }
   }, []);
+
+  // "Claude finished" marks are cleared once you look at that terminal.
+  useEffect(() => {
+    const markSeen = (): void => {
+      const id = useWorkspace.getState().activeTabId;
+      if (id && document.hasFocus()) {
+        useClaudeStatus.getState().seen(id);
+      }
+    };
+    markSeen();
+    window.addEventListener('focus', markSeen);
+    return () => window.removeEventListener('focus', markSeen);
+  }, [ws.activeTabId]);
+
+  // Clicking a Claude notification shows its terminal (main already brought the window forward).
+  useEffect(
+    () =>
+      window.nterm.app.onNotificationClick((tabId) => {
+        useWorkspace.getState().activate(tabId);
+        refocus();
+      }),
+    [refocus],
+  );
 
   // App shortcuts run in the capture phase so xterm never sees them.
   useEffect(() => {
@@ -295,6 +332,7 @@ export function App() {
             projects={ws.projects}
             peacock={ws.peacock}
             activeId={ws.activeTabId}
+            progress={progress}
             onColorMenu={(id, x, y) => setPicker({ kind: 'tab', id, x, y })}
             onActivate={(id) => {
               ws.activate(id);
@@ -354,6 +392,21 @@ export function App() {
                   visible={tab.id === ws.activeTabId}
                   focusToken={focusToken}
                   onStatus={(s) => setStatuses((prev) => ({ ...prev, [tab.id]: s }))}
+                  onProgress={(p) =>
+                    setProgress((prev) => {
+                      const cur = prev[tab.id];
+                      if (p ? cur?.state === p.state && cur.value === p.value : !cur) {
+                        return prev;
+                      }
+                      const next = { ...prev };
+                      if (p) {
+                        next[tab.id] = p;
+                      } else {
+                        delete next[tab.id];
+                      }
+                      return next;
+                    })
+                  }
                   onReady={(cwd, sessionId) => {
                     useClaudeEdits.getState().register(tab.id, sessionId);
                     ws.setCwd(tab.id, cwd);

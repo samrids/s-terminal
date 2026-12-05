@@ -12,6 +12,7 @@ const dataListeners = new Set<(id: string, data: string) => void>();
 const exitListeners = new Set<(id: string, code: number) => void>();
 const fsListeners = new Set<(dir: string, name: string | null) => void>();
 const claudeListeners = new Set<(e: ClaudeEditEvent) => void>();
+const notificationListeners = new Set<(tabId: string) => void>();
 
 // One ordered channel for all PTY output and exits.
 const ptyChannel = new Channel<PtyEvent>();
@@ -31,6 +32,10 @@ void listen<[string, string | null]>('fs:changed', (e) => {
 
 void listen<ClaudeEditEvent>('claude:edit', (e) => {
   claudeListeners.forEach((cb) => cb(e.payload));
+});
+
+void listen<string>('notification:clicked', (e) => {
+  notificationListeners.forEach((cb) => cb(e.payload));
 });
 
 const subscribe = <T>(set: Set<T>, cb: T): Unsubscribe => {
@@ -89,6 +94,8 @@ const api: NTermApi = {
   app: {
     versions: () => invoke('app_versions'),
     setDirtyCount: (count) => fire('app_set_dirty', { count }),
+    notify: (tabId, title, body) => invoke('app_notify', { tabId, title, body }),
+    onNotificationClick: (cb) => subscribe(notificationListeners, cb),
   },
   shell: {
     reveal: (path) => invoke('shell_reveal', { path }),

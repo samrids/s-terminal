@@ -179,6 +179,22 @@ export function SettingsDialog({ settings, onChange, onClose }: Props) {
         </section>
 
         <section className="settings-section">
+          <h3>Claude Code</h3>
+          <label className="settings-row settings-check">
+            <input
+              type="checkbox"
+              checked={settings.notifications}
+              onChange={(e) => onChange({ notifications: e.target.checked })}
+            />
+            <span>Notify me when Claude needs me or finishes</span>
+          </label>
+          <div className="settings-hint">
+            A Windows notification, only for terminals you aren't looking at; click it to open that terminal. Tabs
+            always show Claude's status: spinner = working, amber = waiting for you, ✓ = finished.
+          </div>
+        </section>
+
+        <section className="settings-section">
           <h3>Advanced (for debugging Thai rendering)</h3>
           <label className="settings-row">
             <span className="settings-label">Renderer</span>

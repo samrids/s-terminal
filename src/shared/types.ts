@@ -62,6 +62,8 @@ export interface AppSettings {
   useConptyDll: boolean;
   /** Sidebar width in px (dragged by the user). */
   sidebarWidth: number;
+  /** Windows notifications when Claude needs you or finishes, in a terminal you aren't looking at. */
+  notifications: boolean;
 }
 
 export const SIDEBAR_MIN_WIDTH = 160;
@@ -123,6 +125,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   renderer: 'auto',
   useConptyDll: true,
   sidebarWidth: 240,
+  notifications: true,
 };
 
 export const DEFAULT_CONFIG: AppConfig = {
@@ -241,12 +244,17 @@ export interface ClaudeEditEvent {
   /**
    * pre = about to edit (or waiting for permission), post = edited (Edit/Write, or a file that
    * changed while Claude was working), stop = Claude finished its turn, prompt = the user sent a
-   * new prompt (a new turn starts).
+   * new prompt (a new turn starts), attention = Claude waits for the user (permission prompt or a
+   * question), end = `claude` exited.
    */
-  phase: 'pre' | 'post' | 'stop' | 'prompt';
+  phase: 'pre' | 'post' | 'stop' | 'prompt' | 'attention' | 'end';
   tool: string | null;
-  /** Absolute path (null for stop / prompt). */
+  /** Absolute path (null for stop / prompt / attention / end). */
   path: string | null;
+  /** attention: the tool asking for permission (PermissionRequest) or the notification type. */
+  detail: string | null;
+  /** attention: Claude's own message, when it sent one. */
+  text: string | null;
 }
 
 export type GitDiff = { kind: 'text'; original: string; modified: string } | { kind: 'binary' } | { kind: 'tooLarge' };

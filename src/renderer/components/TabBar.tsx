@@ -7,6 +7,9 @@ import { EditableTitle } from './EditableTitle';
 import { FileIcon } from './FileIcon';
 import { basename } from '../lib/fs-watch';
 import { useClaudeEdits } from '../store/claude-edits-store';
+import { useClaudeStatus } from '../store/claude-status-store';
+import type { TermProgress } from '../lib/osc-progress';
+import { ClaudeStatusIcon } from './ClaudeStatusIcon';
 
 interface Props {
   /** Tabs of the active project (or of Ungrouped). */
@@ -14,6 +17,8 @@ interface Props {
   projects: Project[];
   peacock: Record<string, string>;
   activeId: string | undefined;
+  /** OSC 9;4 progress per terminal tab. */
+  progress: Record<string, TermProgress>;
   /** Right-click: open the color picker for a tab. */
   onColorMenu(id: string, x: number, y: number): void;
   onActivate(id: string): void;
@@ -23,9 +28,11 @@ interface Props {
   onOpenClaude(): void;
 }
 
-export function TabBar({ tabs, projects, peacock, activeId, onColorMenu, onActivate, onClose, onRename, onNew, onOpenClaude }: Props) {
+export function TabBar(props: Props) {
+  const { tabs, projects, peacock, activeId, progress, onColorMenu, onActivate, onClose, onRename, onNew, onOpenClaude } = props;
   const [editingId, setEditingId] = useState<string | undefined>();
   const claudeEdits = useClaudeEdits((s) => s.byTab);
+  const claudeStatus = useClaudeStatus((s) => s.byTab);
 
   return (
     <div className="tab-bar" role="tablist">
@@ -34,12 +41,14 @@ export function TabBar({ tabs, projects, peacock, activeId, onColorMenu, onActiv
         const color = effectiveColor(tab, projects, peacock);
         // The file Claude is editing in this terminal right now (like Copilot's edit indicator).
         const claudeFile = claudeEdits[tab.id]?.editing.at(-1);
+        const status = claudeStatus[tab.id];
+        const bar = progress[tab.id];
         return (
           <div
             key={tab.id}
             role="tab"
             aria-selected={active}
-            className={`tab${active ? ' active' : ''}${color ? ' colored' : ''}${tab.kind === 'file' ? ' file' : ''}${tab.dirty ? ' dirty' : ''}`}
+            className={`tab${active ? ' active' : ''}${color ? ' colored' : ''}${tab.kind === 'file' ? ' file' : ''}${tab.dirty ? ' dirty' : ''}${status?.state === 'waiting' ? ' attention' : ''}`}
             style={colorStyle(color)}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -62,6 +71,7 @@ export function TabBar({ tabs, projects, peacock, activeId, onColorMenu, onActiv
             }}
           >
             {(tab.kind === 'file' || tab.kind === 'diff') && tab.filePath && <FileIcon name={basename(tab.filePath)} />}
+            <ClaudeStatusIcon status={status} />
             <EditableTitle
               className="tab-title"
               value={tab.title}
@@ -94,6 +104,14 @@ export function TabBar({ tabs, projects, peacock, activeId, onColorMenu, onActiv
               <span className="close-x">×</span>
               <span className="close-dot">●</span>
             </button>
+            {bar && (
+              <span className="tab-progress-track" title={bar.state === 'indeterminate' ? 'Working…' : `${bar.value}%`}>
+                <span
+                  className={`tab-progress ${bar.state}`}
+                  style={bar.state === 'indeterminate' ? undefined : { width: `${Math.max(2, bar.value)}%` }}
+                />
+              </span>
+            )}
           </div>
         );
       })}

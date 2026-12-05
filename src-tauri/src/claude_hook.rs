@@ -9,6 +9,10 @@
 //!
 //! Before the first edit of a file in a session the app keeps a copy of the file, so the
 //! renderer can show what Claude changed (snapshot -> current file) as a side-by-side diff.
+//!
+//! The same hook also reports Claude's status per terminal (working / waiting for you / done):
+//! PermissionRequest and some Notification types mean Claude waits for the user, SessionEnd means
+//! `claude` exited.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -40,9 +44,13 @@ pub const EDIT_TOOLS: &str = "Edit|MultiEdit|Write|NotebookEdit";
 const MAX_MESSAGE: usize = 64 * 1024;
 /// Snapshots kept per terminal session (oldest are not evicted: new files just get no diff).
 const MAX_SNAPSHOTS_PER_SESSION: usize = 500;
+/// Notification types that mean Claude is waiting for the user (others are not forwarded).
+const WAITING_NOTIFICATIONS: [&str; 4] = ["permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "quota_auto_resume_stale"];
+/// Longest notification text forwarded (it is shown in the tab's tooltip / a toast).
+const MAX_TEXT_CHARS: usize = 200;
 
-/// What the hook sends to the app (small: never the edit's content).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+/// What the hook sends to the app (small: never the edit's content or the prompt).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct HookMessage {
     pub session: String,
     pub event: String,
@@ -52,6 +60,12 @@ pub struct HookMessage {
     pub path: Option<String>,
     #[serde(default)]
     pub cwd: Option<String>,
+    /// PermissionRequest: the tool; Notification: its type (e.g. "permission_prompt").
+    #[serde(default)]
+    pub detail: Option<String>,
+    /// Notification: Claude's message, e.g. "Claude needs your permission to use Bash".
+    #[serde(default)]
+    pub text: Option<String>,
 }
 
 /// What the renderer gets (event "claude:edit").
@@ -60,10 +74,15 @@ pub struct HookMessage {
 pub struct EditEvent {
     pub session_id: String,
     /// "pre" (about to edit / waiting for permission), "post" (edited), "stop" (turn finished),
-    /// "prompt" (the user sent a new prompt: a new turn starts).
+    /// "prompt" (the user sent a new prompt: a new turn starts), "attention" (Claude waits for
+    /// the user: a permission prompt or a question), "end" (`claude` exited).
     pub phase: &'static str,
     pub tool: Option<String>,
     pub path: Option<String>,
+    /// attention: the tool asking for permission, or the notification type.
+    pub detail: Option<String>,
+    /// attention: Claude's own message, when it sent one.
+    pub text: Option<String>,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -82,10 +101,25 @@ pub fn message_from_hook(session: &str, input: &Value) -> Option<HookMessage> {
             }
             let ti = input.get("tool_input")?;
             let path = ti.get("file_path").or_else(|| ti.get("notebook_path"))?.as_str()?.to_string();
-            Some(HookMessage { session: session.into(), event, tool: Some(tool), path: Some(path), cwd })
+            Some(HookMessage { session: session.into(), event, tool: Some(tool), path: Some(path), cwd, ..Default::default() })
+        }
+        // Claude is about to show a permission prompt (Notification only follows ~6 s later).
+        "PermissionRequest" => {
+            let tool = input.get("tool_name").and_then(Value::as_str).map(|t| t.chars().take(64).collect());
+            Some(HookMessage { session: session.into(), event, detail: tool, cwd, ..Default::default() })
+        }
+        "Notification" => {
+            let kind = input.get("notification_type").and_then(Value::as_str)?;
+            if !WAITING_NOTIFICATIONS.contains(&kind) {
+                return None;
+            }
+            let text = input.get("message").and_then(Value::as_str).map(|m| m.chars().take(MAX_TEXT_CHARS).collect());
+            Some(HookMessage { session: session.into(), event, detail: Some(kind.into()), text, cwd, ..Default::default() })
         }
         // The prompt itself is never forwarded.
-        "Stop" | "UserPromptSubmit" => Some(HookMessage { session: session.into(), event, tool: None, path: None, cwd }),
+        "Stop" | "UserPromptSubmit" | "SessionEnd" => {
+            Some(HookMessage { session: session.into(), event, cwd, ..Default::default() })
+        }
         _ => None,
     }
 }
@@ -412,11 +446,15 @@ pub fn merge_hooks(settings: &Value, command: &str) -> Option<Value> {
     let root = out.as_object_mut()?;
     let hooks = root.entry("hooks").or_insert_with(|| json!({}));
     let hooks = hooks.as_object_mut()?;
-    let wanted: [(&str, Option<&str>); 4] = [
+    let wanted: [(&str, Option<&str>); 7] = [
         ("PreToolUse", Some(EDIT_TOOLS)),
         ("PostToolUse", Some(EDIT_TOOLS)),
         ("Stop", None),
         ("UserPromptSubmit", None),
+        // Claude's status per terminal (waiting for you / claude exited).
+        ("PermissionRequest", None),
+        ("Notification", Some("permission_prompt|elicitation_dialog|elicitation_url_dialog|quota_auto_resume_stale")),
+        ("SessionEnd", None),
     ];
     for (event, matcher) in wanted {
         let list = hooks.entry(event).or_insert_with(|| json!([]));
@@ -486,6 +524,9 @@ mod tests {
         assert!(out["hooks"]["Stop"][0].get("matcher").is_none());
         assert_eq!(out["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"], CMD);
         assert!(out["hooks"]["UserPromptSubmit"][0].get("matcher").is_none());
+        assert!(out["hooks"]["PermissionRequest"][0].get("matcher").is_none());
+        assert_eq!(out["hooks"]["Notification"][0]["matcher"], "permission_prompt|elicitation_dialog|elicitation_url_dialog|quota_auto_resume_stale");
+        assert_eq!(out["hooks"]["SessionEnd"][0]["hooks"][0]["command"], CMD);
         // Second run: nothing to change.
         assert!(merge_hooks(&out, CMD).is_none());
     }
@@ -523,6 +564,26 @@ mod tests {
     }
 
     #[test]
+    fn reads_status_hooks() {
+        let perm = json!({ "hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": { "command": "rm -rf x" } });
+        let m = message_from_hook("s1", &perm).unwrap();
+        assert_eq!((m.event.as_str(), m.detail.as_deref()), ("PermissionRequest", Some("Bash")));
+        assert!(!serde_json::to_string(&m).unwrap().contains("rm -rf"));
+        let note = json!({ "hook_event_name": "Notification", "notification_type": "permission_prompt",
+            "message": "Claude needs your permission to use Bash" });
+        let m = message_from_hook("s1", &note).unwrap();
+        assert_eq!(m.detail.as_deref(), Some("permission_prompt"));
+        assert_eq!(m.text.as_deref(), Some("Claude needs your permission to use Bash"));
+        let long = json!({ "hook_event_name": "Notification", "notification_type": "elicitation_dialog", "message": "ก".repeat(500) });
+        assert_eq!(message_from_hook("s1", &long).unwrap().text.unwrap().chars().count(), MAX_TEXT_CHARS);
+        // Other notification types are not forwarded (Stop already says "done").
+        let idle = json!({ "hook_event_name": "Notification", "notification_type": "idle_prompt", "message": "waiting" });
+        assert!(message_from_hook("s1", &idle).is_none());
+        let end = json!({ "hook_event_name": "SessionEnd", "reason": "prompt_input_exit" });
+        assert_eq!(message_from_hook("s1", &end).unwrap().event, "SessionEnd");
+    }
+
+    #[test]
     fn resolves_paths() {
         assert_eq!(resolve_path("/d/proj/a.ts", None).unwrap(), PathBuf::from("D:\\proj\\a.ts"));
         assert_eq!(resolve_path("src\\a.ts", Some("D:\\proj")).unwrap(), PathBuf::from("D:\\proj\\src\\a.ts"));
@@ -548,7 +609,7 @@ mod tests {
             event: "PreToolUse".into(),
             tool: Some("Write".into()),
             path: Some("D:\\p\\ไฟล์.txt".into()),
-            cwd: None,
+            ..Default::default()
         };
         // Several hooks at once (parallel tool calls / several terminals).
         let clients: Vec<_> = (0..4)

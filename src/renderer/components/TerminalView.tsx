@@ -7,6 +7,9 @@ import { registerCwdTracking } from '../lib/cwd-tracking';
 import { DRAG_PATH, formatPathForShell } from '../lib/path-drop';
 import { registerFileLinks } from '../lib/file-links';
 import type { FileLinkTarget } from '../lib/file-links';
+import { registerProgress } from '../lib/osc-progress';
+import type { TermProgress } from '../lib/osc-progress';
+import { useClaudeStatus } from '../store/claude-status-store';
 import { TerminalFind } from './TerminalFind';
 
 export interface TerminalStatus {
@@ -28,6 +31,8 @@ interface Callbacks {
   onCwd?: (cwd: string) => void;
   /** A file path in the output was Ctrl+clicked. */
   onOpenFile?: (target: FileLinkTarget) => void;
+  /** OSC 9;4 progress from the running program (undefined = none). */
+  onProgress?: (p: TermProgress | undefined) => void;
 }
 
 interface Props extends Callbacks {
@@ -55,7 +60,7 @@ function killQuietly(id: string): void {
  */
 export function TerminalView(props: Props) {
   const { settings, cwd, shell, fallbackCwd, startupCommand, visible, focusToken } = props;
-  const { onStatus, onTitle, onReady, onExit, onCwd, onOpenFile } = props;
+  const { onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<XtermHandle | undefined>(undefined);
   const fitRef = useRef<(() => void) | undefined>(undefined);
@@ -69,8 +74,8 @@ export function TerminalView(props: Props) {
   const [dropping, setDropping] = useState(false);
 
   useEffect(() => {
-    callbacksRef.current = { onStatus, onTitle, onReady, onExit, onCwd, onOpenFile };
-  }, [onStatus, onTitle, onReady, onExit, onCwd, onOpenFile]);
+    callbacksRef.current = { onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress };
+  }, [onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress]);
 
   // Created once on mount; settings changes are applied live below.
   useEffect(() => {
@@ -148,9 +153,12 @@ export function TerminalView(props: Props) {
       () => cwdNow,
       (target) => callbacksRef.current.onOpenFile?.(target),
     );
+    registerProgress(term, (p) => callbacksRef.current.onProgress?.(p));
     registerCwdTracking(term, (path) => {
       cwdNow = path;
       callbacksRef.current.onCwd?.(path);
+      // A new prompt: whatever reported progress has finished.
+      callbacksRef.current.onProgress?.(undefined);
       // Our prompt hook reports the cwd while drawing the prompt: the shell is ready for input.
       if (pendingStartup) {
         setTimeout(sendStartup, 50);
@@ -193,6 +201,8 @@ export function TerminalView(props: Props) {
     term.onData((data) => {
       if (sessionId) {
         window.nterm.pty.write(sessionId, data);
+        // Typing answers Claude's permission prompt / question.
+        useClaudeStatus.getState().input(sessionId, data);
       }
     });
     term.onBinary((data) => {
@@ -239,11 +249,15 @@ export function TerminalView(props: Props) {
         callbacksRef.current.onReady?.(res.cwd, id);
         detach = attachSession(
           id,
-          (data) => term.write(data, () => ackData(id, data.length)),
+          (data) => {
+            useClaudeStatus.getState().output(id);
+            term.write(data, () => ackData(id, data.length));
+          },
           (code) => {
             sessionId = undefined;
             status.exited = code;
             emit();
+            callbacksRef.current.onProgress?.(undefined);
             term.write(`\r\n\x1b[90m[process exited with code ${code}]\x1b[0m\r\n`);
             callbacksRef.current.onExit?.(code);
           },
