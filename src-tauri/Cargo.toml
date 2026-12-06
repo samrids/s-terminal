@@ -1,6 +1,6 @@
 [package]
 name = "s-terminal"
-version = "0.2.2"
+version = "0.2.3"
 description = "s-terminal: a Windows terminal for Claude Code that renders Thai correctly (based on n-terminal)"
 authors = ["Samrid Somboon", "Atchari Wacheesat (original n-terminal)"]
 license = "MIT"
