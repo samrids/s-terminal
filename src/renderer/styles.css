@@ -1518,6 +1518,126 @@ body,
   background: rgba(0, 0, 0, 0.45);
 }
 
+/* Quick Open (Ctrl+P): near the top like VS Code, not centered. */
+.modal-backdrop.quick-open-backdrop {
+  align-items: flex-start;
+  padding-top: 64px;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.quick-open {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, calc(100vw - 48px));
+  max-height: min(520px, calc(100vh - 96px));
+  overflow: hidden;
+  background: #202020;
+  border: 1px solid #3a3a3a;
+  border-radius: 6px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+}
+
+.quick-open-input {
+  margin: 8px;
+  padding: 6px 8px;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  background: #2a2a2a;
+  border: 1px solid #0e639c;
+  border-radius: 3px;
+  outline: none;
+}
+
+.quick-open-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 4px;
+}
+
+.quick-open-section {
+  padding: 6px 12px 2px;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.quick-open-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.quick-open-item.selected {
+  background: #04395e;
+}
+
+.quick-open-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  color: #d98a6f;
+}
+
+.quick-open-dot {
+  width: 9px;
+  height: 9px;
+  margin: 0 3.5px;
+  border-radius: 50%;
+  background: #5a5a5a;
+}
+
+.quick-open-label {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+
+.quick-open-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+}
+
+.quick-open-hit {
+  color: #4fc1ff;
+  font-weight: 600;
+}
+
+.quick-open-empty {
+  padding: 10px 12px;
+  color: var(--muted);
+}
+
+.quick-open-footer {
+  padding: 5px 12px;
+  color: var(--muted);
+  font-size: 11px;
+  border-top: 1px solid var(--border);
+}
+
+.quick-open-footer kbd {
+  padding: 0 4px;
+  font: inherit;
+  background: #2d2d2d;
+  border: 1px solid #3c3c3c;
+  border-radius: 3px;
+}
+
 .about-dialog {
   width: 340px;
   padding: 24px 24px 18px;

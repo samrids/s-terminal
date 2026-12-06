@@ -142,6 +142,7 @@ const api: NTermApi = {
   },
   fs: {
     listDir: (dir) => invoke('fs_list_dir', { dir }),
+    listFiles: (root) => invoke('fs_list_files', { root }),
     readFile: (path) => invoke('fs_read_file', { path }),
     writeFile: (path, content) => invoke('fs_write_file', { path, content }),
     watchDir: (dir) => fire('fs_watch_dir', { dir }),

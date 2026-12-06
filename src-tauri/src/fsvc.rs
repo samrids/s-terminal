@@ -89,6 +89,63 @@ pub fn list_dir(dir: &Path) -> Result<Vec<DirEntry>, String> {
     Ok(entries)
 }
 
+/// At most this many files per project in Quick Open.
+pub const MAX_QUICK_OPEN_FILES: usize = 20_000;
+/// Folders a plain (non-git) walk never enters.
+const WALK_SKIP: [&str; 2] = [".git", "node_modules"];
+
+/// Files in a project for Quick Open (relative paths, Windows separators).
+#[derive(Serialize)]
+pub struct FileList {
+    pub files: Vec<String>,
+    /// More than MAX_QUICK_OPEN_FILES: the rest was left out.
+    pub truncated: bool,
+}
+
+impl FileList {
+    /// Keeps files that exist (git also lists tracked files that were deleted), up to the limit.
+    pub fn from_git(root: &Path, files: Vec<String>) -> Self {
+        let mut out = Vec::new();
+        let mut truncated = false;
+        for f in files {
+            if out.len() >= MAX_QUICK_OPEN_FILES {
+                truncated = true;
+                break;
+            }
+            if root.join(&f).is_file() {
+                out.push(f);
+            }
+        }
+        Self { files: out, truncated }
+    }
+}
+
+/// Every file under `root` (not a git repository), skipping .git and node_modules. Symlinked
+/// folders are not followed (no loops).
+pub fn walk_files(root: &Path) -> FileList {
+    let mut files = Vec::new();
+    let mut stack = vec![PathBuf::new()];
+    while let Some(rel) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(root.join(&rel)) else { continue };
+        for it in rd.flatten() {
+            let name = it.file_name();
+            let Ok(ft) = it.file_type() else { continue };
+            let child = rel.join(&name);
+            if ft.is_dir() {
+                if !WALK_SKIP.iter().any(|s| name.to_string_lossy().eq_ignore_ascii_case(s)) {
+                    stack.push(child);
+                }
+            } else if ft.is_file() || (ft.is_symlink() && it.path().is_file()) {
+                if files.len() >= MAX_QUICK_OPEN_FILES {
+                    return FileList { files, truncated: true };
+                }
+                files.push(child.to_string_lossy().into_owned());
+            }
+        }
+    }
+    FileList { files, truncated: false }
+}
+
 fn mtime_ms(meta: &std::fs::Metadata) -> f64 {
     meta.modified()
         .ok()
@@ -230,5 +287,25 @@ mod tests {
         assert!(assert_in_project("C:\\Work\\apple\\x", &roots).is_err());
         assert!(assert_in_project("relative\\x", &roots).is_err());
         assert!(assert_in_project("C:\\Work\\app\\src\\..\\..\\app\\ok", &roots).is_ok());
+    }
+
+    #[test]
+    fn lists_files_for_quick_open() {
+        let d = std::env::temp_dir().join(format!("nterm-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for sub in ["src", "node_modules\\dep", ".git"] {
+            std::fs::create_dir_all(d.join(sub)).unwrap();
+        }
+        for f in ["README.md", "src\\main.rs", "node_modules\\dep\\index.js", ".git\\HEAD"] {
+            std::fs::write(d.join(f), "x").unwrap();
+        }
+        let mut walked = walk_files(&d).files;
+        walked.sort();
+        assert_eq!(walked, vec!["README.md".to_string(), "src\\main.rs".to_string()]);
+        // git can list tracked files that were deleted: those are dropped.
+        let from_git = FileList::from_git(&d, vec!["README.md".into(), "gone.txt".into(), "src\\main.rs".into()]);
+        assert_eq!(from_git.files, vec!["README.md".to_string(), "src\\main.rs".to_string()]);
+        assert!(!from_git.truncated);
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

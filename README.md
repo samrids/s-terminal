@@ -56,6 +56,8 @@ and [`docs/thai-test-results.md`](docs/thai-test-results.md).
 - **Output survives a restart**: each project terminal shows its last 1000 lines again when s-terminal opens.
 - **Command marks** (like VS Code): a dot next to every command shows whether it succeeded or failed; click it to copy
   the command or its output. `Ctrl+↑` / `Ctrl+↓` jump between commands.
+- **Quick Open** (`Ctrl+P`, like VS Code): type a few letters to jump to any terminal, project or file in your
+  projects (fuzzy, by name and folder; git-ignored files are left out).
 - **Find** in the terminal (`Ctrl+F`), **Ctrl+click file paths** in the output to open them (at the right line), and
   **drag a file** from the file tree onto a terminal to type its path.
 - **Show/hide from anywhere**: `Ctrl+Alt+T` (changeable) brings s-terminal to the front from any app, or minimizes it.
@@ -150,6 +152,7 @@ Only one s-terminal runs at a time: if the installed app is open, `npm run dev` 
 | `Ctrl+B` | Toggle the sidebar |
 | `Ctrl+S` | Save the open file |
 | `Ctrl+F` | Find in terminal |
+| `Ctrl+P` | Quick Open: go to a terminal, project or file |
 | `Ctrl+,` | Settings |
 | `Ctrl+↑` / `Ctrl+↓` | Previous / next command |
 | `Ctrl+Alt+T` (anywhere in Windows) | Show / hide s-terminal (changeable in Settings) |

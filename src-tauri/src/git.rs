@@ -69,6 +69,16 @@ pub async fn repo_root(dir: &Path) -> Option<PathBuf> {
     (r.code == 0 && !out.is_empty()).then(|| normalize(&PathBuf::from(out.replace('/', "\\"))))
 }
 
+/// Files under `dir` that git tracks or would add (untracked, not ignored), relative to `dir`
+/// with Windows separators, for Quick Open. None outside a repository (or without git).
+pub async fn list_files(dir: &Path) -> Option<Vec<String>> {
+    let r = local(dir, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"]).await;
+    if r.code != 0 {
+        return None;
+    }
+    Some(r.stdout.split('\0').filter(|s| !s.is_empty()).map(|s| s.replace('/', "\\")).collect())
+}
+
 /// Repo-relative paths from the renderer: must stay inside the repository and must not look
 /// like options. They are always passed after `--` as well.
 pub fn assert_repo_paths(root: &Path, paths: &[String]) -> Result<Vec<String>, String> {

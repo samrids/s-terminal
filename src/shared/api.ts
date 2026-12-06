@@ -5,6 +5,7 @@ import type {
   ClaudeContextEvent,
   ClaudeEditEvent,
   DirEntry,
+  FileList,
   GitDiff,
   GitResult,
   GitStatus,
@@ -89,6 +90,8 @@ export interface NTermApi {
   /** File access, limited by main to the sidebar's project folders. */
   fs: {
     listDir(dir: string): Promise<DirEntry[]>;
+    /** Files in a project for Quick Open: what git tracks or would add, or every file outside git. */
+    listFiles(root: string): Promise<FileList>;
     readFile(path: string): Promise<ReadFileResult>;
     /** Returns the new mtime. */
     writeFile(path: string, content: string): Promise<number>;

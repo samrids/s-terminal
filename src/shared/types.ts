@@ -202,6 +202,13 @@ export interface DirEntry {
   kind: 'file' | 'dir';
 }
 
+/** Files of a project for Quick Open (fs_list_files): relative paths, Windows separators. */
+export interface FileList {
+  files: string[];
+  /** The project has more files than the limit (20,000); the rest are left out. */
+  truncated: boolean;
+}
+
 export type ReadFileResult =
   | { kind: 'text'; content: string; mtimeMs: number }
   | { kind: 'binary'; size: number }

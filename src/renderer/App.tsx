@@ -8,6 +8,7 @@ import { ClaudeInbox } from './components/ClaudeInbox';
 import { ColorPicker } from './components/ColorPicker';
 import { DiffView } from './components/DiffView';
 import { FileView } from './components/FileView';
+import { QuickOpen } from './components/QuickOpen';
 import { SettingsDialog } from './components/SettingsDialog';
 import { Sidebar } from './components/Sidebar';
 import { TabBar } from './components/TabBar';
@@ -47,6 +48,7 @@ export function App() {
   const [picker, setPicker] = useState<{ kind: 'group' | 'project' | 'tab'; id: string; x: number; y: number } | undefined>();
   const [aboutOpen, setAboutOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
   /** Why the show/hide shortcut could not be registered (shown in Settings). */
   const [hotkeyError, setHotkeyError] = useState<string | undefined>();
   const closePicker = useCallback(() => setPicker(undefined), []);
@@ -255,6 +257,9 @@ export function App() {
         refocus();
       } else if (e.key === ',' && !e.shiftKey) {
         setSettingsOpen(true);
+      } else if (key === 'p' && !e.shiftKey) {
+        // Taken from the terminal like VS Code's Quick Open (a shell's Ctrl+P history key is lost).
+        setQuickOpen(true);
       } else {
         handled = false;
       }
@@ -593,6 +598,19 @@ export function App() {
           />
         );
       })()}
+      {quickOpen && (
+        <QuickOpen
+          onClose={() => {
+            setQuickOpen(false);
+            refocus();
+          }}
+          onActivateTab={(id) => ws.activate(id)}
+          onSelectProject={(id) => ws.selectProject(id)}
+          onOpenFile={(projectId, path) => {
+            ws.openFile(projectId, path);
+          }}
+        />
+      )}
       {settingsOpen && (
         <SettingsDialog
           settings={settings}

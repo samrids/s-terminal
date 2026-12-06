@@ -322,6 +322,23 @@ async fn fs_list_dir(state: State<'_, AppState>, dir: String) -> CmdResult<Vec<f
     tauri::async_runtime::spawn_blocking(move || fsvc::list_dir(&d)).await.map_err(|e| e.to_string())?
 }
 
+/// Files of a project for Quick Open: what git tracks or would add (ignored files left out), or
+/// every file outside git. Only for a folder inside a project in the sidebar.
+#[tauri::command]
+async fn fs_list_files(state: State<'_, AppState>, root: String) -> CmdResult<fsvc::FileList> {
+    let root = state.in_project(&root)?;
+    if !root.is_dir() {
+        return Err("Not a folder".into());
+    }
+    let git_files = git::list_files(&root).await;
+    tauri::async_runtime::spawn_blocking(move || match git_files {
+        Some(files) => fsvc::FileList::from_git(&root, files),
+        None => fsvc::walk_files(&root),
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn fs_read_file(state: State<'_, AppState>, path: String) -> CmdResult<fsvc::ReadFileResult> {
     let p = state.in_project(&path)?;
@@ -768,6 +785,7 @@ pub fn run() {
             project_peacock_color,
             project_set_peacock_color,
             fs_list_dir,
+            fs_list_files,
             fs_read_file,
             fs_write_file,
             fs_watch_dir,
