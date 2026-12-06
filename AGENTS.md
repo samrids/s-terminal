@@ -14,9 +14,9 @@ A Windows terminal app built for working with Claude Code. It must render **Thai
 2. Tabs and projects can be colored; tabs can be renamed.
 3. Tabs are grouped by project folder in a left-hand sidebar.
 4. Projects, their terminals, and colors persist across restarts.
+5. Each project can show its working tree in the sidebar, and files open in the tab bar next to the terminals for quick edits (e.g. `.env`). Open files follow changes made on disk (e.g. by Claude) live. (Owner decision, 2026-12-03.)
 6. Each project has a Source Control section (git): branch, ahead/behind, staged/unstaged changes, stage/unstage, commit, fetch/pull/push, and a side-by-side diff per file. (Owner decision, 2026-12-04.)
 7. Each terminal shows what Claude is doing (working / waiting for you / done), with a Windows notification when Claude needs you or finishes in a terminal you aren't looking at. (Owner decision, 2026-12-05.)
-5. Each project can show its working tree in the sidebar, and files open in the tab bar next to the terminals for quick edits (e.g. `.env`). Open files follow changes made on disk (e.g. by Claude) live. (Owner decision, 2026-12-03.)
 
 ## Non-goals (for now)
 
@@ -63,8 +63,10 @@ src-tauri/               # Rust backend (replaces the Electron main process + pr
   src/claude_hook.rs     # Claude Code edit hook: `--claude-hook` mode, named pipe, "before" copies, hook install
   src/claude_context.rs  # context size per terminal, read from the end of Claude's transcript
   src/claude_activity.rs # what Claude is doing now (running tool + short subject), from the same transcript
+  src/claude_watch.rs    # files that change while Claude works (folder watched from prompt until Stop)
   src/hotkey.rs          # system-wide show/hide shortcut
   src/scrollback.rs      # terminal output kept across restarts (one file per saved tab)
+  src/sys.rs             # small Windows queries (build number, ...)
   tauri.conf.json        # window-less config, CSP, bundle (conpty resources)
 src/
   renderer/
@@ -79,27 +81,32 @@ src/
       GitPanel.tsx      # source control section per project
       DiffView.tsx      # side-by-side diff tab (@codemirror/merge)
       ColorPicker.tsx
-      AppMenu.tsx       # ☰ dropdown at the top right (Settings, About)
+      QuickOpen.tsx     # Ctrl+P: terminals, projects, files (lib/fuzzy.ts)
+      ClaudeInbox.tsx   # tray list of terminals running Claude (+ ClaudeStatusIcon, ClaudeActivityLine, ...)
+      AppMenu.tsx       # ☰ dropdown at the top right (Settings, Keyboard shortcuts, About)
       SettingsDialog.tsx
       AboutDialog.tsx
       ShortcutsDialog.tsx # every keyboard shortcut (list in lib/shortcuts.ts)
-    store/              # Zustand stores
+    store/              # Zustand stores (workspace, config, claude-status/-context/-edits, git-sync)
     lib/xterm-setup.ts  # central xterm config (font, unicode, addons)
+    lib/keys.ts         # shortcutKey(): shortcuts that also work with the Thai layout
   shared/
     types.ts            # types shared by main and renderer
+    api.ts              # NTermApi: the full renderer -> main API (window.nterm)
 ```
 
 ### Security rules (mandatory)
 - The page gets no Tauri plugin APIs (capabilities: `core:event:default` only); it calls only the app's own commands
 - The renderer talks to the PTY only through `window.nterm` (`src/renderer/lib/tauri-api.ts`)
 - Validate every command payload in Rust (sessionId must exist, cwd must be a real directory)
-- File IPC (`fs.*`) only touches paths inside a project folder that is in the sidebar (`assertInProject`)
+- File IPC (`fs.*`) only touches paths inside a project folder that is in the sidebar (`assert_in_project`)
 - Claude edit hook: the pipe (`\\.\pipe\s-terminal-<pid>-<random>`) rejects remote clients and keeps the default DACL (only this user can write). Messages are small (no file content); only sessions that exist are accepted. `claude_edit_diff` serves only files a hook reported for that session, so the renderer cannot use it to read other files. The hook never prints and always exits 0.
 - Claude context: main reads a transcript only if the hook named it and it is a `.jsonl` file inside Claude Code's own `projects` folder (next to the settings file the hook is installed in); it reads the end of the file (≤ 16 MB) and sends the renderer numbers only (tokens, window, model id), never content. The activity (owner decision 2026-12-06) also sends a tool name and a short subject (≤ 80 chars: a file name, Claude's own description of a shell command, a search pattern or query, a URL's host, an MCP server name), never a command line, a tool's output or a prompt.
 - Dropped files (`file_drop.rs`): main reads paths only from WebView2 `File` objects, which exist only for files the user dropped or picked, so the page learns no path it was not given; the message must come from the app's own URL, and no file is read.
-- Git IPC takes a project folder (checked with `assertInProject`); main finds the repository itself. File paths must be repo-relative, inside the repo, not start with `-`, and are always passed after `--`. Git runs with `execFile` (never a shell) and `GIT_TERMINAL_PROMPT=0`.
+- Git IPC takes a project folder (checked with `assert_in_project`); main finds the repository itself. File paths must be repo-relative, inside the repo, not start with `-`, and are always passed after `--`. Git runs with `tokio::process::Command` (never a shell) and `GIT_TERMINAL_PROMPT=0`.
 
 ### IPC contract
+The core of it; the full API is `NTermApi` in `src/shared/api.ts`, implemented on Tauri `invoke` / events in `src/renderer/lib/tauri-api.ts`.
 ```ts
 // renderer -> main
 pty.create({ cwd, shell?, cols, rows }) => { sessionId }
@@ -110,12 +117,12 @@ config.load() => AppConfig
 config.save(AppConfig)
 dialog.pickFolder() => string | null
 
-// main -> renderer
-pty:data   (sessionId, data)
-pty:exit   (sessionId, exitCode)
+// main -> renderer: one ordered Tauri Channel (pty_subscribe) for all sessions
+{ kind: 'data', id, data }
+{ kind: 'exit', id, code }
 ```
 
-Batch `pty:data` output (e.g. flush every ~8 ms) so the IPC channel isn't flooded when Claude Code streams large output.
+`pty.rs` batches output for 5 ms (VS Code's `DATA_BUFFER_THROTTLE`) so the channel isn't flooded when Claude Code streams large output.
 
 ---
 
@@ -137,7 +144,7 @@ cd reference/vscode
 git sparse-checkout set src/vs/workbench/contrib/terminal src/vs/platform/terminal package.json
 ```
 
-Files to read before writing `xterm-setup.ts` and `pty-manager.ts`:
+Files to read before changing `xterm-setup.ts` or `src-tauri/src/pty.rs` (the Electron build's `pty-manager.ts`):
 
 | File | What to take from it |
 |---|---|
@@ -178,12 +185,13 @@ Font: VS Code uses the editor font by default (`Consolas, 'Courier New', monospa
 ```ts
 const term = new Terminal({
   allowProposedApi: true,
-  fontFamily: settings.fontFamily,     // default: Consolas, 'Courier New', monospace
-  fontSize: settings.fontSize,         // default: 14
-  lineHeight: settings.lineHeight,     // default: 1 (same as VS Code on Windows)
+  fontFamily: settings.fontFamily,     // default: 'Cascadia Mono', 'Leelawadee UI', Consolas, monospace (VS Code: Consolas, see §4.2)
+  fontSize: settings.fontSize,         // default: 16 (VS Code: 14)
+  lineHeight: settings.lineHeight,     // default: 1.2 (VS Code on Windows: 1)
   rescaleOverlappingGlyphs: true,
   scrollOnEraseInDisplay: true,
-  scrollback: 10000,
+  scrollback: 10000,                   // VS Code: 1000 (does not affect rendering)
+  // ...the rest copied from VS Code's defaults; see lib/xterm-setup.ts
 });
 term.loadAddon(new Unicode11Addon());
 term.unicode.activeVersion = '11';
@@ -212,6 +220,7 @@ Record results in `docs/thai-test-results.md` (xterm/node-pty versions, renderer
 ## 5. Features (Phase 1+)
 
 ### Data model
+Abbreviated: the real types (more settings, `kind`/`filePath` for file and diff tabs, `renamed`, `claudeSession`, …) are in `src/shared/types.ts`.
 ```ts
 interface Project {
   id: string;
@@ -288,12 +297,14 @@ Bump `version` and write a migration whenever the schema changes.
 - **Find in terminal** (owner decision, 2026-12-05; from VS Code): Ctrl+F in a terminal opens a find widget at its top right (`@xterm/addon-search`, all matches highlighted, up to 1000). It searches as you type from the newest output up; Enter = previous (up), Shift+Enter = next (down), Alt+C / Alt+W / Alt+R toggle match case / whole word / regex, Escape closes it (only while the widget has focus, so Escape still reaches Claude Code). A single-line selection becomes the query.
 - **Drag a path into a terminal** (owner decision, 2026-12-05; from VS Code): drag a file or folder from the file tree, or files from Windows Explorer (owner decision, 2026-12-06), onto a terminal to type its absolute path there (pasted, never run; several paths separated by spaces). Quoted only when needed for that tab's shell: PowerShell `'...'` (`'` doubled), cmd `"..."`, WSL converted to `/mnt/<drive>/...` and single-quoted. Tauri's drag-drop handler stays off (the sidebar needs HTML5 drag and drop), so the page gets Explorer's files as `File` objects without paths and hands them to main with WebView2's `chrome.webview.postMessageWithAdditionalObjects`; main (`file_drop.rs`) reads each `ICoreWebView2File`'s path and sends the paths back (event `drop:paths`).
 - **File links in terminal output** (owner decision, 2026-12-05; from VS Code): Ctrl+click a file path in a terminal (e.g. Claude Code's `Update(src/app.ts)`, `src\app.ts:42:7`, `C:\x\app.ts(12,5)`, `app.ts#L12`) to open it as a file tab, at that line/column if given. Relative paths resolve from the terminal's last reported folder; soft-wrapped lines count as one line. Only existing files inside a sidebar project become links (checked with `fs.listDir`, so no new IPC); paths with spaces are not detected. URLs keep their own handler.
-- **Quick Open** (owner decision, 2026-12-06; VS Code's Ctrl+P): Ctrl+P (taken from the terminal, like VS Code; a shell's own Ctrl+P is lost) opens a box near the top: with nothing typed it lists every terminal (sidebar order) and project; typing fuzzy-matches (characters in order, word starts and runs score higher; spaces ignored, `/` = `\`) terminal titles (or their project's name), project names and the files of every sidebar project (top 8 / 5 / 50, file-name matches first). Files come from `fs_list_files` (project folder checked with `assertInProject`): `git ls-files --cached --others --exclude-standard` (so git-ignored files are left out; deleted tracked files dropped), or a walk skipping `.git`/`node_modules` outside git; at most 20,000 per project. Lists are cached for the session and refreshed each time it opens. ↑/↓ (Ctrl+N), PageUp/PageDown, Enter opens (terminal → activate, project → select, file → file tab), Esc closes. Names and paths only: no content search (a non-goal).
+- **Quick Open** (owner decision, 2026-12-06; VS Code's Ctrl+P): Ctrl+P (taken from the terminal, like VS Code; a shell's own Ctrl+P is lost) opens a box near the top: with nothing typed it lists every terminal (sidebar order) and project; typing fuzzy-matches (characters in order, word starts and runs score higher; spaces ignored, `/` = `\`) terminal titles (or their project's name), project names and the files of every sidebar project (top 8 / 5 / 50, file-name matches first). Files come from `fs_list_files` (project folder checked with `assert_in_project`): `git ls-files --cached --others --exclude-standard` (so git-ignored files are left out; deleted tracked files dropped), or a walk skipping `.git`/`node_modules` outside git; at most 20,000 per project. Lists are cached for the session and refreshed each time it opens. ↑/↓ (Ctrl+N), PageUp/PageDown, Enter opens (terminal → activate, project → select, file → file tab), Esc closes. Names and paths only: no content search (a non-goal).
 - **Keyboard shortcuts** (owner decision, 2026-12-06): ☰ → "Keyboard shortcuts" or Ctrl+Shift+/ (`Ctrl+?`, matched by key position so it works with the Thai layout; not F1, which PowerShell uses for command help) opens a dialog listing every shortcut by group (tabs and terminals, Claude Code, go to, in a terminal, find, files and git, Quick Open, the show/hide shortcut as set in Settings, mouse), with a filter box. The list lives in one place (`src/renderer/lib/shortcuts.ts`); tooltips and menu hints use its `KEYS`, so the help and the buttons say the same thing. When adding or changing a shortcut, update that file too, and match the key with `shortcutKey()` (`src/renderer/lib/keys.ts`), never `e.key` alone: with the Thai layout on, Ctrl+T reports `key` "ะ", so `shortcutKey` takes a Latin letter from `key` and falls back to the key's position (`code`).
 - **App menu** (owner decision, 2026-12-04): the ☰ button at the top right opens a dropdown: "Settings…" (Ctrl+,), "Keyboard shortcuts" (Ctrl+Shift+/) and "About s-terminal" (app version, "Created by Samrid Somboon" plus "Based on n-terminal, originally created by Atchari Wacheesat", runtime versions).
 - **Settings** (Phase 4, 2026-12-05): a dialog with font family (applied on Enter / leaving the field), font size (8–32 px), line height (0.8–2), a Thai preview line, default shell (new terminals only), renderer (`auto`/`webgl`/`dom`) and the bundled-conpty.dll switch (new terminals only), plus "Reset to defaults" (keeps the sidebar width). Changes apply live and are saved right away; main clamps the same ranges when loading. The status bar only shows what is in use (renderer, size, versions); the debug controls that used to sit there moved into this dialog.
 
 ### Keyboard shortcuts
+The main ones; the full list (also shown in the app) is `src/renderer/lib/shortcuts.ts`.
+
 | Key | Action |
 |---|---|
 | Ctrl+T | New tab in the current project |
@@ -304,6 +315,7 @@ Bump `version` and write a migration whenever the schema changes.
 | Ctrl+Shift+J | Next terminal where Claude waits for you or finished |
 | Ctrl+B | Toggle sidebar |
 | Ctrl+F | Find in terminal |
+| Ctrl+S | Save the open file |
 | Ctrl+P | Quick Open: go to a terminal, project or file |
 | Ctrl+, | Settings |
 | Ctrl+Shift+/ | Keyboard shortcuts (the full list) |
