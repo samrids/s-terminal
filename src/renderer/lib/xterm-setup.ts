@@ -13,57 +13,22 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Terminal } from '@xterm/xterm';
-import type { IDisposable, ITheme } from '@xterm/xterm';
+import type { IDisposable } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { SearchAddon } from '@xterm/addon-search';
-import type { ISearchOptions } from '@xterm/addon-search';
 import { SerializeAddon } from '@xterm/addon-serialize';
 import '@xterm/xterm/css/xterm.css';
 import type { AppSettings, WindowsPtyInfo } from '../../shared/types';
 import { ensureCanvasFontLeadingWhitespaceFix } from './terminal-font-rendering';
+import { terminalScheme } from './terminal-themes';
 
 export type ActiveRenderer = 'webgl' | 'dom';
 
 /** VS Code: terminal.integrated.unicodeVersion default. */
 const UNICODE_VERSION = '11';
-
-/** VS Code default terminal ANSI colors (terminalColorRegistry) on a Dark Modern background. */
-const THEME: ITheme = {
-  background: '#181818',
-  foreground: '#cccccc',
-  cursor: '#cccccc',
-  selectionBackground: '#264f78',
-  black: '#000000',
-  red: '#cd3131',
-  green: '#0dbc79',
-  yellow: '#e5e510',
-  blue: '#2472c8',
-  magenta: '#bc3fbc',
-  cyan: '#11a8cd',
-  white: '#e5e5e5',
-  brightBlack: '#666666',
-  brightRed: '#f14c4c',
-  brightGreen: '#23d18b',
-  brightYellow: '#f5f543',
-  brightBlue: '#3b8eea',
-  brightMagenta: '#d670d6',
-  brightCyan: '#29b8db',
-  brightWhite: '#e5e5e5',
-};
-
-/**
- * Find highlights: VS Code Dark Modern find colors. The addon needs opaque #RRGGBB backgrounds, so
- * editor.findMatchHighlightBackground (#EA5C0055) is pre-blended onto the terminal background.
- */
-export const SEARCH_DECORATIONS: NonNullable<ISearchOptions['decorations']> = {
-  matchBackground: '#5e2f10',
-  matchOverviewRuler: '#d18616',
-  activeMatchBackground: '#9e6a03',
-  activeMatchColorOverviewRuler: '#a0a0a0',
-};
 
 /**
  * Mirrors XtermTerminal._suggestedRendererType: once WebGL fails, later terminals in 'auto' mode
@@ -122,7 +87,7 @@ export function createXterm(initialSettings: AppSettings): XtermHandle {
     },
     // AGENTS.md: 10000 (VS Code default is 1000; this does not affect rendering).
     scrollback: 10000,
-    theme: THEME,
+    theme: terminalScheme(settings.terminalTheme).theme,
   });
 
   // VS Code _updateUnicodeVersion(): load Unicode11Addon, then activate '11'.
@@ -242,6 +207,7 @@ export function createXterm(initialSettings: AppSettings): XtermHandle {
       term.options.reflowCursorLine = windowsPty?.backend === 'conpty' && useConptyDll;
     },
     updateSettings(next) {
+      const themeChanged = settings.terminalTheme !== next.terminalTheme;
       settings = next;
       const o = term.options;
       if (o.fontFamily !== next.fontFamily) {
@@ -252,6 +218,9 @@ export function createXterm(initialSettings: AppSettings): XtermHandle {
       }
       if (o.lineHeight !== next.lineHeight) {
         o.lineHeight = next.lineHeight;
+      }
+      if (themeChanged) {
+        o.theme = terminalScheme(next.terminalTheme).theme;
       }
       if (term.element) {
         if (shouldLoadWebgl()) {

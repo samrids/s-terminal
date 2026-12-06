@@ -3,6 +3,10 @@
 export type ShellKind = 'pwsh' | 'powershell' | 'cmd' | 'wsl';
 export type RendererKind = 'auto' | 'webgl' | 'dom';
 
+/** Terminal color schemes (same list as src-tauri/src/config.rs; colors in renderer/lib/terminal-themes.ts). */
+export const TERMINAL_THEMES = ['dark-modern', 'dark-plus', 'campbell', 'one-half-dark', 'solarized-dark', 'dracula', 'tokyo-night'] as const;
+export type TerminalThemeId = (typeof TERMINAL_THEMES)[number];
+
 export interface Project {
   id: string;
   name: string;
@@ -60,6 +64,8 @@ export interface AppSettings {
   fontSize: number;
   lineHeight: number;
   renderer: RendererKind;
+  /** Terminal color scheme (colors only; Thai cell widths are not affected). */
+  terminalTheme: TerminalThemeId;
   /**
    * Use the bundled conpty.dll (from Windows Terminal, as shipped with node-pty) instead of the one in Windows.
    * Mirrors VS Code's `terminal.integrated.windowsUseConptyDll` (default true).
@@ -137,6 +143,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   fontSize: 16,
   lineHeight: 1.2,
   renderer: 'auto',
+  terminalTheme: 'dark-modern',
   useConptyDll: true,
   sidebarWidth: 240,
   notifications: true,

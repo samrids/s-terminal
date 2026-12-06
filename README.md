@@ -60,6 +60,8 @@ and [`docs/thai-test-results.md`](docs/thai-test-results.md).
   projects (fuzzy, by name and folder; git-ignored files are left out).
 - **Find** in the terminal (`Ctrl+F`), **Ctrl+click file paths** in the output to open them (at the right line), and
   **drag files** from the file tree or Windows Explorer onto a terminal to type their paths.
+- **Color schemes**: Dark Modern, Dark+, Campbell, One Half Dark, Solarized Dark, Dracula or Tokyo Night (Settings →
+  Terminal colors), applied live.
 - **Show/hide from anywhere**: `Ctrl+Alt+T` (changeable) brings s-terminal to the front from any app, or minimizes it.
 - **Progress on tabs**: programs that report progress with OSC 9;4 (e.g. winget) draw a bar on their tab.
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { Terminal } from '@xterm/xterm';
 import type { ISearchOptions, SearchAddon } from '@xterm/addon-search';
-import { SEARCH_DECORATIONS } from '../lib/xterm-setup';
+import { searchDecorations } from '../lib/terminal-themes';
 import { shortcutKey } from '../lib/keys';
 
 interface Props {
@@ -69,14 +69,14 @@ export function TerminalFind({ term, search, focusToken, onClose }: Props) {
         search.clearDecorations();
         return;
       }
-      const options: ISearchOptions = { caseSensitive, wholeWord, regex, incremental, decorations: SEARCH_DECORATIONS };
+      const options: ISearchOptions = { caseSensitive, wholeWord, regex, incremental, decorations: searchDecorations(term.options.theme?.background) };
       if (previous) {
         search.findPrevious(query, options);
       } else {
         search.findNext(query, options);
       }
     },
-    [search, query, invalid, caseSensitive, wholeWord, regex],
+    [search, term, query, invalid, caseSensitive, wholeWord, regex],
   );
 
   // Search as you type, from the bottom (newest output) up, like VS Code.

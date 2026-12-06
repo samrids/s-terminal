@@ -15,6 +15,8 @@ const SIDEBAR_MIN_WIDTH: f64 = 160.0;
 const SIDEBAR_MAX_WIDTH: f64 = 640.0;
 const SAVE_DEBOUNCE: Duration = Duration::from_millis(300);
 const RENDERERS: [&str; 3] = ["auto", "webgl", "dom"];
+/// Terminal color schemes (same list as TERMINAL_THEMES in src/shared/types.ts).
+const TERMINAL_THEMES: [&str; 7] = ["dark-modern", "dark-plus", "campbell", "one-half-dark", "solarized-dark", "dracula", "tokyo-night"];
 
 /// Thai-readable font defaults (keep in sync with DEFAULT_SETTINGS in src/shared/types.ts).
 const FONT_FAMILY: &str = "'Cascadia Mono', 'Leelawadee UI', Consolas, monospace";
@@ -28,6 +30,7 @@ fn default_settings() -> Value {
         "fontSize": FONT_SIZE,
         "lineHeight": LINE_HEIGHT,
         "renderer": "auto",
+        "terminalTheme": "dark-modern",
         "useConptyDll": true,
         "sidebarWidth": 240,
         "notifications": true,
@@ -91,6 +94,10 @@ pub fn sanitize_settings(raw: Option<&Value>) -> Value {
             None => d["lineHeight"].clone(),
         },
         "renderer": pick("renderer", renderer_ok),
+        "terminalTheme": pick(
+            "terminalTheme",
+            s.get("terminalTheme").and_then(Value::as_str).is_some_and(|t| TERMINAL_THEMES.contains(&t)),
+        ),
         "useConptyDll": pick("useConptyDll", s.get("useConptyDll").is_some_and(Value::is_boolean)),
         "notifications": pick("notifications", s.get("notifications").is_some_and(Value::is_boolean)),
         "restoreOutput": pick("restoreOutput", s.get("restoreOutput").is_some_and(Value::is_boolean)),
@@ -368,7 +375,7 @@ mod tests {
                 { "id": "t4", "projectId": "p1", "cwd": "C:\\a", "claudeSession": "abc & calc" }
             ],
             "activeTabId": "t2",
-            "settings": { "sidebarWidth": 9999, "renderer": "nope", "fontSize": 16, "lineHeight": 7, "fontFamily": "  " }
+            "settings": { "sidebarWidth": 9999, "renderer": "nope", "fontSize": 16, "lineHeight": 7, "fontFamily": "  ", "terminalTheme": "neon" }
         });
         let c = sanitize_config(&raw);
         assert_eq!(c["version"], 2);
@@ -385,6 +392,7 @@ mod tests {
         assert!(c.get("activeTabId").is_none());
         assert_eq!(c["settings"]["sidebarWidth"], 640);
         assert_eq!(c["settings"]["renderer"], "auto");
+        assert_eq!(c["settings"]["terminalTheme"], "dark-modern");
         assert_eq!(c["settings"]["fontSize"], 16);
         assert_eq!(c["settings"]["lineHeight"], 2.0);
         assert_eq!(c["settings"]["fontFamily"], FONT_FAMILY);

@@ -1976,6 +1976,34 @@ body,
   text-overflow: ellipsis;
 }
 
+.settings-scheme {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  font-family: 'Cascadia Mono', 'Leelawadee UI', Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.settings-scheme-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings-scheme-chips {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 3px;
+  margin-top: 6px;
+}
+
+.settings-scheme-chips span {
+  height: 10px;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
 .settings-actions {
   display: flex;
   align-items: center;

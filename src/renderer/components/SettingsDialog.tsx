@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { DEFAULT_SETTINGS, GLOBAL_HOTKEYS } from '../../shared/types';
-import type { AppSettings, RendererKind, ShellKind } from '../../shared/types';
+import type { AppSettings, RendererKind, ShellKind, TerminalThemeId } from '../../shared/types';
+import { TERMINAL_SCHEMES, terminalScheme } from '../lib/terminal-themes';
 
 interface Props {
   settings: AppSettings;
@@ -21,6 +22,26 @@ const SHELLS: { value: ShellKind; label: string }[] = [
   { value: 'cmd', label: 'Command Prompt (cmd)' },
   { value: 'wsl', label: 'WSL' },
 ];
+
+/** The 16 ANSI colors, normal then bright, for the scheme preview. */
+const ANSI_KEYS = [
+  'black',
+  'red',
+  'green',
+  'yellow',
+  'blue',
+  'magenta',
+  'cyan',
+  'white',
+  'brightBlack',
+  'brightRed',
+  'brightGreen',
+  'brightYellow',
+  'brightBlue',
+  'brightMagenta',
+  'brightCyan',
+  'brightWhite',
+] as const;
 
 const RENDERERS: { value: RendererKind; label: string }[] = [
   { value: 'auto', label: 'auto (WebGL, DOM if it fails)' },
@@ -67,6 +88,7 @@ function NumberField(props: {
 
 /** ☰ → Settings (Ctrl+,). Changes apply right away, like VS Code. */
 export function SettingsDialog({ settings, hotkeyError, onChange, onClose }: Props) {
+  const scheme = terminalScheme(settings.terminalTheme).theme;
   // The font is applied on Enter / leaving the field, not on every keystroke (each one relayouts every terminal).
   const [font, setFont] = useState(settings.fontFamily);
   const [seenFont, setSeenFont] = useState(settings.fontFamily);
@@ -156,10 +178,51 @@ export function SettingsDialog({ settings, hotkeyError, onChange, onClose }: Pro
           </label>
           <div
             className="settings-preview"
-            style={{ fontFamily: settings.fontFamily, fontSize: settings.fontSize, lineHeight: settings.lineHeight }}
+            style={{
+              fontFamily: settings.fontFamily,
+              fontSize: settings.fontSize,
+              lineHeight: settings.lineHeight,
+              background: scheme.background,
+              color: scheme.foreground,
+            }}
           >
             ที่บ้านทำตัวไม่ถูก ทำงาน ดำน้ำ — The quick brown fox 0123456789
           </div>
+        </section>
+
+        <section className="settings-section">
+          <h3>Terminal colors</h3>
+          <label className="settings-row">
+            <span className="settings-label">Color scheme</span>
+            <select
+              value={settings.terminalTheme}
+              onChange={(e) => onChange({ terminalTheme: e.target.value as TerminalThemeId })}
+            >
+              {TERMINAL_SCHEMES.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="settings-scheme" style={{ background: scheme.background, color: scheme.foreground }}>
+            <div className="settings-scheme-line">
+              <span style={{ color: scheme.green }}>PS</span> C:\project&gt; git status{' '}
+              <span style={{ color: scheme.brightBlack }}># ที่บ้านทำตัวไม่ถูก</span>
+            </div>
+            <div className="settings-scheme-line">
+              <span style={{ color: scheme.red }}>modified: src/app.ts</span>{' '}
+              <span style={{ color: scheme.yellow }}>warning</span> <span style={{ color: scheme.blue }}>info</span>{' '}
+              <span style={{ color: scheme.cyan }}>https://example.com</span>{' '}
+              <span style={{ background: scheme.selectionBackground }}>selected</span>
+            </div>
+            <div className="settings-scheme-chips" aria-hidden="true">
+              {ANSI_KEYS.map((k) => (
+                <span key={k} title={k} style={{ background: scheme[k] }} />
+              ))}
+            </div>
+          </div>
+          <div className="settings-hint">Colors only: Claude Code keeps its own colors, shells and tools use these.</div>
         </section>
 
         <section className="settings-section">

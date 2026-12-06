@@ -4,6 +4,7 @@ import { createXterm } from '../lib/xterm-setup';
 import type { ActiveRenderer, XtermHandle } from '../lib/xterm-setup';
 import { ackData, attachSession } from '../lib/pty-bus';
 import { shortcutKey } from '../lib/keys';
+import { terminalScheme } from '../lib/terminal-themes';
 import { registerCwdTracking } from '../lib/cwd-tracking';
 import { DRAG_PATH, formatPathForShell } from '../lib/path-drop';
 import { registerFileLinks } from '../lib/file-links';
@@ -352,7 +353,8 @@ export function TerminalView(props: Props) {
   return (
     <div
       className={`terminal-pane${dropping ? ' drop-target' : ''}`}
-      style={{ display: visible ? 'block' : 'none' }}
+      // The gutter and the space fit() leaves take the scheme's background too.
+      style={{ display: visible ? 'block' : 'none', background: terminalScheme(settings.terminalTheme).theme.background }}
       onDragOver={(e) => {
         // A path from the file tree, or files from Windows Explorer.
         if (e.dataTransfer.types.includes(DRAG_PATH) || e.dataTransfer.types.includes('Files')) {

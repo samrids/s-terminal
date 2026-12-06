@@ -50,3 +50,13 @@ SOFTWARE.
   - `conpty.dll` and `OpenConsole.exe` (from Windows Terminal, as shipped in the node-pty npm package) are bundled with the app unchanged
 
 Both are MIT-licensed, Copyright (c) Microsoft Corporation; the license text is the same as above.
+
+## Terminal color schemes
+
+`src/renderer/lib/terminal-themes.ts` holds the color values (no code) of these schemes:
+
+- Dark Modern / Dark+ — Visual Studio Code's default terminal colors (MIT, see above)
+- Campbell, One Half Dark — as shipped in Windows Terminal (https://github.com/microsoft/terminal, MIT, Copyright (c) Microsoft Corporation); One Half by Son A. Pham (https://github.com/sonph/onehalf, MIT)
+- Solarized Dark — Ethan Schoonover (https://ethanschoonover.com/solarized, MIT); bright black changed to base01 so dark-grey text stays readable
+- Dracula — Dracula Theme (https://draculatheme.com, MIT)
+- Tokyo Night — enkia / folke (https://github.com/folke/tokyonight.nvim, Apache-2.0)
