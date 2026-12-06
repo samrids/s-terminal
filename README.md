@@ -2,96 +2,133 @@
 
 # s-terminal
 
-s-terminal by Samrid Somboon is based on [n-terminal](https://github.com/atchari/n-terminal), originally created by
-Atchari Wacheesat. It started as the Tauri 2 (Rust) port of n-terminal (from upstream commit `91350a1`, 2026-12-04) and was
-renamed s-terminal on 2026-12-05. It has its own app id (`dev.sterminal.app`) and config folder (`%APPDATA%\s-terminal`),
-so it runs side by side with n-terminal. On first run it copies the config of an earlier build once, the first one it
-finds: `%APPDATA%\n-terminal-tauri\config.json` (this app before the rename), then the Electron n-terminal's
-`%APPDATA%\n-terminal\config.json`. It never writes to either file.
-
-
-A Windows terminal built for working with [Claude Code](https://claude.com/claude-code), one that **renders Thai correctly**
-(vowels above/below the line and tone marks never disappear or shift) and organizes terminals by project.
+A Windows terminal built for working with [Claude Code](https://claude.com/claude-code). It **renders Thai correctly**
+(vowels above and below the line and tone marks never disappear or shift), keeps your terminals organized by project, and
+shows what Claude is doing in every terminal at a glance.
 
 ![Thai text rendered in s-terminal](docs/screenshots/phase0-t4-claude-paragraph.png)
 
+> s-terminal is based on [n-terminal](https://github.com/atchari/n-terminal), originally created by Atchari Wacheesat.
+> It started as a Tauri 2 (Rust) port of n-terminal and has grown its own features since.
+
 ## Why
 
-Claude Code's UI (Ink) measures string widths itself. When a terminal counts the width of Thai combining marks differently,
-the marks drift or vanish. Windows Terminal and VS Code's integrated terminal get this right; many other terminals don't.
+Claude Code's UI (Ink) measures the width of text itself. When a terminal counts the width of Thai combining marks
+differently, the marks drift to the wrong cell or vanish. Windows Terminal and VS Code's integrated terminal get this
+right; many other terminals don't.
 
-s-terminal copies VS Code's terminal setup exactly (same `@xterm/xterm` and `node-pty` versions, same options, Unicode 11
-widths, WebGL renderer with DOM fallback, ConPTY handling) and builds a project-oriented UI around it.
-See [`docs/vscode-terminal-notes.md`](docs/vscode-terminal-notes.md) and [`docs/thai-test-results.md`](docs/thai-test-results.md).
+s-terminal copies VS Code's terminal setup exactly: the same `@xterm/xterm` version and options, Unicode 11 widths, the
+WebGL renderer with a DOM fallback, and the same `conpty.dll` / `OpenConsole.exe` build. Around that it adds a UI made
+for running several Claude sessions across several projects. Details: [`docs/vscode-terminal-notes.md`](docs/vscode-terminal-notes.md)
+and [`docs/thai-test-results.md`](docs/thai-test-results.md).
 
 ## Features
 
-- **Thai that renders like VS Code**: verified side by side with Claude Code input, long replies, cursor movement, backspace and resize.
-- **Projects in a sidebar**: each project is a folder with its own terminals. Projects, terminals (title, last folder, shell)
-  and colors are saved and come back on restart; restored shells start lazily when first shown.
-- **Project groups**: create named, colored groups and drag projects into them.
-- **Colors**: color projects, groups and individual tabs. A project's color is its
-  [Peacock](https://marketplace.visualstudio.com/items?itemName=johnpapa.vscode-peacock) color (`peacock.color` in
-  `.vscode/settings.json`), so it matches the project's VS Code window.
+### Claude Code
+
+- **Status per terminal**: every tab, its sidebar row and its project show whether Claude is working (spinner),
+  **waiting for you** (amber: a permission prompt or a question) or finished (✓).
+- **What Claude is doing**: a line under the terminal in the sidebar shows the current step, e.g. `Bash · Run the tests`,
+  `Edit · App.tsx` or `Thinking…`.
+- **Notifications**: when Claude needs you or finishes in a terminal you aren't looking at, a Windows notification pops
+  up and the taskbar flashes. Click the notification to jump to that terminal.
+- **Claude inbox**: the tray button at the top right lists every terminal running Claude (waiting, finished, working).
+  `Ctrl+Shift+J` jumps to the next one that needs you, longest waiting first.
+- **Context usage**: see how full each session's context is (e.g. `62%`; amber from 70 %, red from 85 %), so you know
+  when to `/compact`.
+- **See what Claude changed**: the tab shows the file Claude is editing right now, the sidebar lists the files it changed
+  in this turn (including files changed through shell commands), and a click opens a side-by-side diff of "before
+  Claude's first edit → now".
+- **Resume after a restart**: a terminal that was still running Claude when s-terminal closed runs
+  `claude --resume <session>` when it opens again, so the conversation carries on.
 - **Open Claude here**: one click (or `Ctrl+Shift+L`) opens a terminal in the project folder and runs `claude`.
-- **Remembers where you were**: the shell reports its folder on every prompt, so a terminal that `cd`s into `frontend/` reopens there.
-- **Files**: browse a project's working tree and open files in tabs for quick edits (e.g. `.env`), with live reload when a
-  file changes on disk.
-- **Source control**: branch, ahead/behind, stage/unstage, commit, fetch/pull/push and side-by-side diffs per project (uses the `git` CLI).
-- **See what Claude is editing** (like Copilot in VS Code): the terminal's tab shows the file Claude is editing right now,
-  the sidebar lists the files it changed in that terminal, and the file tree marks them. Click a file to see what Claude
-  changed (the file before Claude's first edit of it vs. now). This uses a Claude Code hook that the app adds to
-  `~/.claude/settings.json` on start (a backup is kept as `settings.json.s-terminal.bak`; entries of the old n-terminal-tauri build are replaced); the hook does nothing
-  when Claude runs outside the app.
-- **Claude status and notifications**: every terminal tab (and its project in the sidebar) shows whether Claude is
-  working (spinner), **waiting for you** (amber: a permission prompt or a question) or finished (✓). When that happens
-  in a terminal you aren't looking at, a Windows notification pops up; click it to jump there.
-- **Claude inbox**: the tray button at the top right lists every terminal running Claude (waiting for you, finished,
-  working), with a badge counting what needs you; `Ctrl+Shift+J` jumps to the next one, longest waiting first.
-- **Claude's context per terminal**: the sidebar and the Claude inbox show how full each terminal's Claude context is
-  (e.g. `62%`, amber from 70 %, red from 85 %; the tab shows it from 50 %), so you know when to `/compact`. Read from
-  the end of Claude Code's own transcript; only the numbers reach the UI.
-- **What Claude is doing**: while Claude works, a line under the terminal in the sidebar (and in the Claude inbox)
-  shows the running step, e.g. `Bash · Run the tests`, `Edit · App.tsx` or `Thinking…`, read from the same transcript
-  (tool names and short descriptions only, never commands or output).
-- **Claude resumes after a restart**: a project terminal that was still running Claude when s-terminal closed runs
-  `claude --resume <session>` when it opens again, so the conversation carries on (Settings can turn this off).
+
+### Projects and terminals
+
+- **Projects in a sidebar**: each project is a folder with its own terminals. Projects, terminals (title, last folder,
+  shell) and colors come back on restart; shells start lazily when first shown.
+- **Groups and colors**: put projects in named, colored groups (drag and drop) and color projects and tabs. A project's
+  color is its [Peacock](https://marketplace.visualstudio.com/items?itemName=johnpapa.vscode-peacock) color, so it
+  matches the project's VS Code window.
+- **Remembers where you were**: a terminal that `cd`s into `frontend/` reopens there.
+- **Output survives a restart**: each project terminal shows its last 1000 lines again when s-terminal opens.
 - **Command marks** (like VS Code): a dot next to every command shows whether it succeeded or failed; click it to copy
-  the command or its output, and use `Ctrl+↑` / `Ctrl+↓` to jump between commands.
-- **Show/hide from anywhere**: `Ctrl+Alt+T` (changeable in Settings) brings s-terminal to the front from any app, or
-  minimizes it.
-- **Output survives a restart** (like VS Code): project terminals show their last 1000 lines again when s-terminal
-  opens (scroll up to see it). Turn it off in Settings (that also deletes what was kept).
+  the command or its output. `Ctrl+↑` / `Ctrl+↓` jump between commands.
+- **Find** in the terminal (`Ctrl+F`), **Ctrl+click file paths** in the output to open them (at the right line), and
+  **drag a file** from the file tree onto a terminal to type its path.
+- **Show/hide from anywhere**: `Ctrl+Alt+T` (changeable) brings s-terminal to the front from any app, or minimizes it.
 - **Progress on tabs**: programs that report progress with OSC 9;4 (e.g. winget) draw a bar on their tab.
-- **Settings** (☰ → Settings…, `Ctrl+,`): font, font size, line height, default shell, renderer and ConPTY, applied live.
 
-## Requirements
+### Files and git
 
-- Windows 10 (build 18309+) or Windows 11
-- [Node.js](https://nodejs.org/) 22.12 or newer and [Rust](https://rustup.rs/) (stable, MSVC) with the Visual Studio C++ Build Tools (for building from source)
+- **File tree and quick edits**: browse a project's files and open them in tabs (e.g. to edit `.env`). Open files follow
+  changes on disk live.
+- **Source control**: branch, ahead/behind, stage/unstage, commit, fetch/pull/push and side-by-side diffs, using the
+  `git` CLI. Every project header shows whether there is something to push or pull.
+
+## How the Claude Code integration works
+
+To know what Claude is doing, s-terminal adds a few hooks to
+Claude Code's user settings (`~/.claude/settings.json`, or `$CLAUDE_CONFIG_DIR/settings.json`) when it starts:
+
+- The hooks run `s-terminal.exe --claude-hook`. Inside s-terminal they pass a small message to the app over a local
+  named pipe (event name, tool name, file path, Claude's session id; never your prompts or file contents). When Claude
+  runs anywhere else (another terminal, VS Code) the hook exits at once and does nothing.
+- Your other settings and your own hooks are kept. The first time it changes the file, s-terminal saves a backup next to
+  it as `settings.json.s-terminal.bak`.
+- The context usage and the current step are read from the end of Claude Code's own transcript files on your machine.
+  Only numbers, tool names and short descriptions reach the UI.
+- s-terminal has no telemetry and sends nothing over the network itself. The only network traffic it starts is git:
+  the fetch/pull/push you click, and a background `git fetch` every few minutes for repositories that have an upstream.
+
+To remove the hooks, delete the entries whose command contains `--claude-hook` from `settings.json` (or restore the
+backup). Uninstalling s-terminal does not remove them, but they do nothing once the app is gone.
+
+## Install
+
+There is no published release yet; build the installer from source (below). The installer puts s-terminal in
+`%LOCALAPPDATA%\s-terminal` and adds a Start menu shortcut (needed for notifications to show the app's name).
+
+Settings, projects and kept terminal output are stored in `%APPDATA%\s-terminal`. Coming from n-terminal? On first run
+s-terminal copies n-terminal's config once (it never writes to it), so your projects carry over, and both apps can be
+installed side by side.
+
+### Requirements
+
+- Windows 10 (build 18309 or later) or Windows 11
 - [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) (built into Windows 11 and current Windows 10)
-- [Git](https://git-scm.com/) on `PATH` (for the Source Control section)
-- Optional: [PowerShell 7](https://github.com/PowerShell/PowerShell) (`pwsh`); Windows PowerShell 5.1 is used when it isn't installed
-- Optional: [Claude Code](https://claude.com/claude-code) (`claude`) for the "Open Claude here" button
+- [Git](https://git-scm.com/) on `PATH`, for the source control features
+- Optional: [PowerShell 7](https://github.com/PowerShell/PowerShell) (`pwsh`); Windows PowerShell 5.1 is used when it
+  isn't installed. `cmd` and WSL also work.
+- Optional: [Claude Code](https://claude.com/claude-code) (`claude`)
 
-This is the Tauri 2 port: the backend is Rust (`src-tauri/`), the UI (React, xterm.js, CodeMirror) is unchanged. The `node-pty` npm package is installed only for the `conpty.dll` / `OpenConsole.exe` it ships (the same build VS Code uses); `scripts/copy-conpty.cjs` copies them next to the app.
+## Build from source
 
-## Getting started
+You need [Node.js](https://nodejs.org/) 22.12 or newer, [Rust](https://rustup.rs/) (stable, MSVC toolchain) and the
+Visual Studio C++ Build Tools.
 
 ```powershell
+git clone https://github.com/samrids/s-terminal.git
 cd s-terminal
 npm install
-npm run dev
+npm run dev      # run in development mode
+npm run build    # installer in src-tauri\target\release\bundle\nsis\
 ```
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Run in development mode (Vite hot reload + `cargo run`) |
-| `npm run typecheck` | TypeScript checks (renderer + shared) |
+| `npm run dev` | Development mode (Vite hot reload + `cargo run`) |
+| `npm run build` | Build the NSIS installer |
+| `npm run typecheck` | TypeScript checks |
 | `npm run lint` | ESLint |
 | `cargo test --manifest-path src-tauri/Cargo.toml` | Rust unit tests |
-| `npm run build` | Build and package an NSIS installer into `src-tauri/target/release/bundle/nsis/` |
-| `npm run icon` | Regenerate `src-tauri/icons/` from `build/icon.png` (see [App icon](#app-icon)) |
+| `npm run icon` | Regenerate `src-tauri/icons/` from `build/icon.png` |
+
+The `node-pty` npm package is installed only for the `conpty.dll` / `OpenConsole.exe` it ships (the build VS Code uses);
+`scripts/copy-conpty.cjs` copies them into `src-tauri/conpty/`. node-pty itself is never loaded: the PTY code is
+s-terminal's own Rust ConPTY wrapper.
+
+Only one s-terminal runs at a time: if the installed app is open, `npm run dev` hands over to it and exits.
 
 ## Keyboard shortcuts
 
@@ -110,38 +147,38 @@ npm run dev
 | `Ctrl+↑` / `Ctrl+↓` | Previous / next command |
 | `Ctrl+Alt+T` (anywhere in Windows) | Show / hide s-terminal (changeable in Settings) |
 
-`Ctrl+C` is sent to the shell as an interrupt (it does not copy).
+`Ctrl+C` is sent to the shell as an interrupt; it copies only when text is selected.
 
 ## Project layout
 
 ```
-src-tauri/    Rust backend: window, PTYs (ConPTY), config, files, git
+src-tauri/            Rust backend: window, ConPTY sessions, config, files, git, Claude Code hook
 src/
-  renderer/lib/tauri-api.ts  window.nterm: the typed API the renderer may use (Tauri commands)
-  renderer/   React UI: sidebar, tab bar, terminals (xterm.js), file editor and diffs (CodeMirror)
-  shared/     Types shared by main and renderer
-build/        App icons
-docs/         Design notes and Thai rendering test results
-scripts/      Icon generator
+  renderer/           React UI: sidebar, tab bar, terminals (xterm.js), file editor and diffs (CodeMirror)
+  renderer/lib/tauri-api.ts   window.nterm: the only API the UI may use
+  shared/             Types shared by the backend and the UI
+build/                App icon sources
+docs/                 VS Code terminal notes and Thai rendering test results
+scripts/              Build helper that copies the ConPTY files
 ```
 
-The renderer runs with `contextIsolation`, `sandbox` and no Node integration; file and git access is limited to the
-project folders shown in the sidebar. Settings and projects are stored in `%APPDATA%\s-terminal\config.json`.
+The UI gets no Tauri plugin APIs: it can call only s-terminal's own commands, and the backend validates every payload.
+File and git access is limited to the project folders in the sidebar.
 
-`AGENTS.md` holds the design rules and decisions used while building this project with coding agents.
-
-## App icon
-
-`build/icon.svg` (48 px and up) and `build/icon-small.svg` (16–32 px) are the sources: the Thai letter ส ("s") with
-ไม้หันอากาศ sitting where it belongs, a prompt chevron and a cursor. They use the Leelawadee UI font, so render them on
-Windows (e.g. with headless Edge) to `build/icon.png` (1024 px), run `npm run icon`, then put the small variant into
-`src-tauri/icons/32x32.png` and into the 16/20/24/32 px frames of `build/icon.ico` and `src-tauri/icons/icon.ico`.
+[`AGENTS.md`](AGENTS.md) holds the design rules and decisions used while building s-terminal with coding agents.
 
 ## ภาษาไทย
 
-s-terminal คือเทอร์มินัลบน Windows สำหรับใช้งาน Claude Code ที่แสดง**สระบน สระล่าง และวรรณยุกต์ภาษาไทยได้ถูกต้อง**
-(ตั้งค่า xterm.js แบบเดียวกับ terminal ใน VS Code) จัดแท็บตามโฟลเดอร์โปรเจกต์ จัดกลุ่มโปรเจกต์ได้ ใส่สีได้
-และจำโปรเจกต์กับเทอร์มินัลไว้ให้เมื่อเปิดใหม่
+s-terminal คือเทอร์มินัลบน Windows สำหรับทำงานกับ Claude Code ที่แสดง**สระบน สระล่าง และวรรณยุกต์ภาษาไทยได้ถูกต้อง**
+เพราะตั้งค่า xterm.js แบบเดียวกับ terminal ใน VS Code
+
+- จัดเทอร์มินัลตามโฟลเดอร์โปรเจกต์ จัดกลุ่มและใส่สีได้ และจำทุกอย่างไว้เมื่อเปิดใหม่
+- เห็นสถานะของ Claude ในทุกเทอร์มินัล ว่ากำลังทำงาน รอเราตอบ หรือเสร็จแล้ว และเห็นว่ากำลังทำขั้นไหนอยู่
+- แจ้งเตือนบน Windows เมื่อ Claude ต้องการเราหรือทำงานเสร็จ
+- ดูได้ว่า Claude แก้ไฟล์ไหนไปบ้างและแก้อะไร
+- ใช้ context ไปกี่เปอร์เซ็นต์แล้ว
+- ปิดแอปแล้วเปิดใหม่ Claude ทำงานต่อจากเดิมได้
+- มีแผง git และเปิดแก้ไฟล์แบบเร็วๆ ในแอปได้
 
 ## Credits
 
@@ -151,8 +188,8 @@ Based on [n-terminal](https://github.com/atchari/n-terminal), originally created
 
 Terminal setup adapted from [Visual Studio Code](https://github.com/microsoft/vscode) (MIT); see
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Built with [Tauri](https://tauri.app/),
-[xterm.js](https://xtermjs.org/), [node-pty](https://github.com/microsoft/node-pty), [React](https://react.dev/),
-[Zustand](https://github.com/pmndrs/zustand) and [CodeMirror](https://codemirror.net/).
+[xterm.js](https://xtermjs.org/), [React](https://react.dev/), [Zustand](https://github.com/pmndrs/zustand) and
+[CodeMirror](https://codemirror.net/).
 
 ## License
 

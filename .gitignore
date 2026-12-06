@@ -1,18 +1,38 @@
+# Dependencies and build output
 node_modules/
 out/
 dist/
-reference/
-*.log
-.DS_Store
+coverage/
 *.tsbuildinfo
 
-# Local-only files
-.vscode/
-*.zip
-.env
-.env.*
-
-# Tauri
+# Tauri / Rust
 src-tauri/target/
 src-tauri/gen/
+# Copied from the node-pty package by scripts/copy-conpty.cjs
 src-tauri/conpty/
+
+# VS Code reference checkout (AGENTS.md §4.1)
+reference/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Secrets and signing keys
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+
+# Editors and OS
+.vscode/
+.idea/
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local-only files
+*.zip
