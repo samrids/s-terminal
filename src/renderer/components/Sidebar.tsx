@@ -8,6 +8,8 @@ import { effectiveColor, projectColor, samePath, tabsOf } from '../store/workspa
 import type { Tab } from '../store/workspace-store';
 import { ClaudeEdits } from './ClaudeEdits';
 import { ClaudeStatusIcon } from './ClaudeStatusIcon';
+import { ClaudeContextBadge } from './ClaudeContextBadge';
+import { useClaudeContext } from '../store/claude-context-store';
 import { summarize, useClaudeStatus } from '../store/claude-status-store';
 import { ContextMenu } from './ContextMenu';
 import type { MenuItem } from './ContextMenu';
@@ -152,6 +154,7 @@ export function Sidebar(props: Props) {
   const [editingGroupId, setEditingGroupId] = useState<string | undefined>();
   const onScroll = useFadingScrollbar();
   const claudeStatus = useClaudeStatus((s) => s.byTab);
+  const claudeContext = useClaudeContext((s) => s.byTab);
   useGitSyncPolling(projects.map((p) => p.path));
   const [dragging, setDragging] = useState<Dragging | undefined>();
   /**
@@ -202,6 +205,7 @@ export function Sidebar(props: Props) {
           onCancel={() => setEditingTabId(undefined)}
         />
         {where && <span className="side-tab-where">{where}</span>}
+        <ClaudeContextBadge context={claudeContext[tab.id]} />
         <ClaudeStatusIcon status={claudeStatus[tab.id]} />
         {!tab.started && <span className="side-tab-idle" title="Not started yet — click to start" />}
         <button

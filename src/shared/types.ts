@@ -283,6 +283,17 @@ export function isClaudeSessionId(id: string): boolean {
   return /^[A-Za-z0-9_-]{1,64}$/.test(id);
 }
 
+/** How full Claude's context is in a terminal (src-tauri/src/claude_context.rs), event "claude:context". */
+export interface ClaudeContextEvent {
+  /** PTY session of the terminal Claude runs in. */
+  sessionId: string;
+  /** Prompt size of Claude's newest request, in tokens; null = unknown (compacted, or `claude` exited). */
+  tokens: number | null;
+  /** The model's context window, in tokens. */
+  window: number | null;
+  model: string | null;
+}
+
 export type GitDiff = { kind: 'text'; original: string; modified: string } | { kind: 'binary' } | { kind: 'tooLarge' };
 
 /**

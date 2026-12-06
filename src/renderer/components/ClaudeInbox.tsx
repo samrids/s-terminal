@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Project } from '../../shared/types';
+import type { ClaudeContext } from '../store/claude-context-store';
 import type { ClaudeStatus } from '../store/claude-status-store';
 import type { Tab } from '../store/workspace-store';
+import { ClaudeContextBadge } from './ClaudeContextBadge';
 import { ClaudeStatusIcon } from './ClaudeStatusIcon';
 
 interface Props {
@@ -9,6 +11,8 @@ interface Props {
   projects: Project[];
   /** tab id -> Claude's status (claude-status-store). */
   byTab: Record<string, ClaudeStatus>;
+  /** tab id -> how full Claude's context is (claude-context-store). */
+  contextByTab: Record<string, ClaudeContext>;
   activeTabId: string | undefined;
   onActivate(tabId: string): void;
   /** Dismissed without picking anything (Escape): give focus back to the terminal. */
@@ -48,7 +52,7 @@ const SECTIONS: { state: ClaudeStatus['state']; title: string }[] = [
  * Every terminal running Claude, in one place (owner decision 2026-12-06): waiting for you
  * (longest first), finished but not seen yet, then working. The badge counts the first two.
  */
-export function ClaudeInbox({ tabs, projects, byTab, activeTabId, onActivate, onClosed }: Props) {
+export function ClaudeInbox({ tabs, projects, byTab, contextByTab, activeTabId, onActivate, onClosed }: Props) {
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const ref = useRef<HTMLDivElement>(null);
@@ -142,6 +146,7 @@ export function ClaudeInbox({ tabs, projects, byTab, activeTabId, onActivate, on
                         <span className="claude-inbox-detail">{status.detail}</span>
                       )}
                     </span>
+                    <ClaudeContextBadge context={contextByTab[tab.id]} />
                     <span className="context-menu-hint">{ago(status.since, now)}</span>
                   </button>
                 ))}

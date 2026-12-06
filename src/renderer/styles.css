@@ -1928,6 +1928,24 @@ body,
   border-radius: 50%;
 }
 
+/* How full Claude's context is (ClaudeContextBadge.tsx) */
+.claude-context {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.claude-context.warn {
+  color: #f5a524;
+}
+
+.claude-context.high {
+  color: #f85149;
+  font-weight: 600;
+}
+
 .claude-status.working {
   border: 2px solid rgba(217, 119, 87, 0.25);
   border-top-color: #d97757;

@@ -18,6 +18,7 @@ import { refreshPeacock } from './lib/peacock';
 import { startClaudeEdits, useClaudeEdits } from './store/claude-edits-store';
 import { attentionQueue, nextAttention, startClaudeStatus, useClaudeStatus } from './store/claude-status-store';
 import { resumeCommand, startClaudeResume } from './lib/claude-resume';
+import { startClaudeContext, useClaudeContext } from './store/claude-context-store';
 import { setKeepOutput, startKeepingOutput } from './lib/terminal-output';
 import { persistNow, useConfigStore } from './store/config-store';
 import { folderName, tabsOf, useWorkspace } from './store/workspace-store';
@@ -36,6 +37,7 @@ export function App() {
 
   const ws = useWorkspace();
   const claudeByTab = useClaudeStatus((s) => s.byTab);
+  const contextByTab = useClaudeContext((s) => s.byTab);
   const [versions, setVersions] = useState<VersionInfo | undefined>();
   const [statuses, setStatuses] = useState<Record<string, TerminalStatus>>({});
   /** OSC 9;4 progress per terminal tab. */
@@ -55,6 +57,7 @@ export function App() {
     startClaudeEdits();
     startClaudeStatus();
     startClaudeResume();
+    startClaudeContext();
     startKeepingOutput();
     void load().then(() => {
       useWorkspace.getState().hydrate(useConfigStore.getState().config);
@@ -96,6 +99,7 @@ export function App() {
       useWorkspace.getState().closeTab(id);
       useClaudeEdits.getState().unregister(id);
       useClaudeStatus.getState().remove(id);
+      useClaudeContext.getState().remove(id);
       setProgress((p) => {
         if (!p[id]) {
           return p;
@@ -392,6 +396,7 @@ export function App() {
             tabs={ws.tabs}
             projects={ws.projects}
             byTab={claudeByTab}
+            contextByTab={contextByTab}
             activeTabId={ws.activeTabId}
             onActivate={showTab}
             onClosed={refocus}

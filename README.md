@@ -48,6 +48,9 @@ See [`docs/vscode-terminal-notes.md`](docs/vscode-terminal-notes.md) and [`docs/
   in a terminal you aren't looking at, a Windows notification pops up; click it to jump there.
 - **Claude inbox**: the tray button at the top right lists every terminal running Claude (waiting for you, finished,
   working), with a badge counting what needs you; `Ctrl+Shift+J` jumps to the next one, longest waiting first.
+- **Claude's context per terminal**: the sidebar and the Claude inbox show how full each terminal's Claude context is
+  (e.g. `62%`, amber from 70 %, red from 85 %; the tab shows it from 50 %), so you know when to `/compact`. Read from
+  the end of Claude Code's own transcript; only the numbers reach the UI.
 - **Claude resumes after a restart**: a project terminal that was still running Claude when s-terminal closed runs
   `claude --resume <session>` when it opens again, so the conversation carries on (Settings can turn this off).
 - **Command marks** (like VS Code): a dot next to every command shows whether it succeeded or failed; click it to copy

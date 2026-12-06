@@ -10,6 +10,8 @@ import { useClaudeEdits } from '../store/claude-edits-store';
 import { useClaudeStatus } from '../store/claude-status-store';
 import type { TermProgress } from '../lib/osc-progress';
 import { ClaudeStatusIcon } from './ClaudeStatusIcon';
+import { ClaudeContextBadge } from './ClaudeContextBadge';
+import { useClaudeContext } from '../store/claude-context-store';
 
 interface Props {
   /** Tabs of the active project (or of Ungrouped). */
@@ -33,6 +35,7 @@ export function TabBar(props: Props) {
   const [editingId, setEditingId] = useState<string | undefined>();
   const claudeEdits = useClaudeEdits((s) => s.byTab);
   const claudeStatus = useClaudeStatus((s) => s.byTab);
+  const claudeContext = useClaudeContext((s) => s.byTab);
 
   return (
     <div className="tab-bar" role="tablist">
@@ -86,6 +89,8 @@ export function TabBar(props: Props) {
                 onActivate(tab.id);
               }}
             />
+            {/* Only once it matters: tabs are narrow. */}
+            <ClaudeContextBadge context={claudeContext[tab.id]} minPercent={50} />
             {claudeFile && (
               <span className="tab-claude-edit" title={`Claude is editing ${claudeFile}`}>
                 <span className="claude-pulse" />

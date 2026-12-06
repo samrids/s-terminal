@@ -1,6 +1,7 @@
 import type {
   AppConfig,
   ClaudeDiff,
+  ClaudeContextEvent,
   ClaudeEditEvent,
   DirEntry,
   GitDiff,
@@ -98,6 +99,8 @@ export interface NTermApi {
   /** Which files Claude Code edits in our terminals (reported by its hook). */
   claude: {
     onEdit(cb: (e: ClaudeEditEvent) => void): Unsubscribe;
+    /** How full Claude's context is in a terminal (read from its transcript by main). */
+    onContext(cb: (e: ClaudeContextEvent) => void): Unsubscribe;
     /** The file before Claude's first edit in that session vs. the file now. */
     diff(sessionId: string, path: string): Promise<ClaudeDiff>;
     /** Drop the kept copies (one file, or all of the session). */

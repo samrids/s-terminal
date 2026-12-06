@@ -2,6 +2,7 @@
 //! The renderer talks to it only through the commands below (see src/renderer/lib/tauri-api.ts),
 //! and every payload is validated here, as in the Electron build.
 
+mod claude_context;
 mod claude_hook;
 mod claude_watch;
 mod config;
@@ -496,10 +497,21 @@ fn start_claude_hook(
     pipe: String,
 ) {
     let emitter = handle.clone();
+    // Context size per terminal, read from the session's transcript (claude_context.rs).
+    let context = {
+        let (emitter, ptys) = (handle.clone(), ptys.clone());
+        claude_context::ContextTracker::new(
+            move |ev| {
+                let _ = emitter.emit("claude:context", ev);
+            },
+            move |session| ptys.has(session),
+        )
+    };
     claude_hook::start_server(pipe, move |msg| {
         if !ptys.has(&msg.session) {
             return;
         }
+        context.note(&msg.session, msg.transcript.as_deref(), &msg.event);
         match msg.event.as_str() {
             "UserPromptSubmit" => {
                 // A new turn: "before" copies are taken again from now on (the renderer clears

@@ -4,7 +4,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { NTermApi, Unsubscribe } from '../../shared/api';
-import type { ClaudeEditEvent } from '../../shared/types';
+import type { ClaudeContextEvent, ClaudeEditEvent } from '../../shared/types';
 
 type PtyEvent = { kind: 'data'; id: string; data: string } | { kind: 'exit'; id: string; code: number };
 
@@ -12,6 +12,7 @@ const dataListeners = new Set<(id: string, data: string) => void>();
 const exitListeners = new Set<(id: string, code: number) => void>();
 const fsListeners = new Set<(dir: string, name: string | null) => void>();
 const claudeListeners = new Set<(e: ClaudeEditEvent) => void>();
+const contextListeners = new Set<(e: ClaudeContextEvent) => void>();
 const notificationListeners = new Set<(tabId: string) => void>();
 const closingListeners = new Set<() => void>();
 
@@ -33,6 +34,10 @@ void listen<[string, string | null]>('fs:changed', (e) => {
 
 void listen<ClaudeEditEvent>('claude:edit', (e) => {
   claudeListeners.forEach((cb) => cb(e.payload));
+});
+
+void listen<ClaudeContextEvent>('claude:context', (e) => {
+  contextListeners.forEach((cb) => cb(e.payload));
 });
 
 void listen<string>('notification:clicked', (e) => {
@@ -140,6 +145,7 @@ const api: NTermApi = {
   },
   claude: {
     onEdit: (cb) => subscribe(claudeListeners, cb),
+    onContext: (cb) => subscribe(contextListeners, cb),
     diff: (sessionId, path) => invoke('claude_edit_diff', { sessionId, path }),
     forget: (sessionId, path) => fire('claude_edit_forget', { sessionId, path: path ?? null }),
   },

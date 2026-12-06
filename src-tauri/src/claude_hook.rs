@@ -73,6 +73,9 @@ pub struct HookMessage {
     /// Claude Code's session id (`claude --resume <id>`); only when it looks like an id.
     #[serde(default)]
     pub claude_session: Option<String>,
+    /// Claude Code's transcript (JSONL) of the session: the app reads the context size from it.
+    #[serde(default)]
+    pub transcript: Option<String>,
 }
 
 /// What the renderer gets (event "claude:edit").
@@ -112,6 +115,8 @@ pub fn message_from_hook(session: &str, input: &Value) -> Option<HookMessage> {
     let mut msg = message_for_event(session, input)?;
     msg.claude_session =
         input.get("session_id").and_then(Value::as_str).filter(|s| is_claude_session_id(s)).map(str::to_string);
+    msg.transcript =
+        input.get("transcript_path").and_then(Value::as_str).filter(|p| !p.is_empty() && p.len() < 4096).map(str::to_string);
     Some(msg)
 }
 
@@ -627,8 +632,10 @@ mod tests {
         assert_eq!(m.cwd.as_deref(), Some("D:\\proj"));
         assert_eq!(m.claude_session.as_deref(), Some("0f6c2a8e-1b2c-4d5e-8f90-123456789abc"));
         // Every event carries it.
-        let stop = json!({ "hook_event_name": "Stop", "session_id": "abc-123" });
-        assert_eq!(message_from_hook("s1", &stop).unwrap().claude_session.as_deref(), Some("abc-123"));
+        let stop = json!({ "hook_event_name": "Stop", "session_id": "abc-123", "transcript_path": "C:/u/.claude/projects/p/abc-123.jsonl" });
+        let m = message_from_hook("s1", &stop).unwrap();
+        assert_eq!(m.claude_session.as_deref(), Some("abc-123"));
+        assert_eq!(m.transcript.as_deref(), Some("C:/u/.claude/projects/p/abc-123.jsonl"));
         // Anything that is not a plain id never reaches the shell.
         for bad in ["x; rm -rf /", "a b", "", "'quoted'", &"a".repeat(65)] {
             let m = message_from_hook("s1", &json!({ "hook_event_name": "Stop", "session_id": bad })).unwrap();
