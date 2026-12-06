@@ -88,8 +88,12 @@ backup). Uninstalling s-terminal does not remove them, but they do nothing once 
 
 ## Install
 
-There is no published release yet; build the installer from source (below). The installer puts s-terminal in
+Download `s-terminal_<version>_x64-setup.exe` from the [latest release](https://github.com/samrids/s-terminal/releases/latest)
+and run it, or build it from source (below). The installer needs no admin rights: it puts s-terminal in
 `%LOCALAPPDATA%\s-terminal` and adds a Start menu shortcut (needed for notifications to show the app's name).
+
+The installer is not code-signed yet, so Windows SmartScreen may warn "Windows protected your PC". Choose
+**More info → Run anyway**, or build it yourself.
 
 Settings, projects and kept terminal output are stored in `%APPDATA%\s-terminal`. Coming from n-terminal? On first run
 s-terminal copies n-terminal's config once (it never writes to it), so your projects carry over, and both apps can be

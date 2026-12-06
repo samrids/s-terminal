@@ -1,7 +1,7 @@
 {
   "name": "s-terminal",
   "productName": "s-terminal",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "s-terminal: a Windows terminal for Claude Code that renders Thai correctly (based on n-terminal)",
   "author": "Samrid Somboon",
   "contributors": [
