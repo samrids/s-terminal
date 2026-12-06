@@ -6,7 +6,7 @@ A Windows terminal built for working with [Claude Code](https://claude.com/claud
 (vowels above and below the line and tone marks never disappear or shift), keeps your terminals organized by project, and
 shows what Claude is doing in every terminal at a glance.
 
-![Thai text rendered in s-terminal](docs/screenshots/phase0-t4-claude-paragraph.png)
+![s-terminal: projects in the sidebar, Claude's status and context usage per terminal, Thai text in Claude Code](docs/screenshots/s-terminal.png)
 
 > s-terminal is based on [n-terminal](https://github.com/atchari/n-terminal), originally created by Atchari Wacheesat.
 > It started as a Tauri 2 (Rust) port of n-terminal and has grown its own features since.
@@ -21,6 +21,8 @@ s-terminal copies VS Code's terminal setup exactly: the same `@xterm/xterm` vers
 WebGL renderer with a DOM fallback, and the same `conpty.dll` / `OpenConsole.exe` build. Around that it adds a UI made
 for running several Claude sessions across several projects. Details: [`docs/vscode-terminal-notes.md`](docs/vscode-terminal-notes.md)
 and [`docs/thai-test-results.md`](docs/thai-test-results.md).
+
+![A long Thai reply from Claude Code, every vowel and tone mark in place](docs/screenshots/phase0-t4-claude-paragraph.png)
 
 ## Features
 
