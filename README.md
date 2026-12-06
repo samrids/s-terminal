@@ -128,6 +128,7 @@ npm run build    # installer in src-tauri\target\release\bundle\nsis\
 | `npm run typecheck` | TypeScript checks |
 | `npm run lint` | ESLint |
 | `cargo test --manifest-path src-tauri/Cargo.toml` | Rust unit tests |
+| `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets` | Rust lints (needs `rustup component add clippy`) |
 | `npm run icon` | Regenerate `src-tauri/icons/` from `build/icon.png` |
 
 The `node-pty` npm package is installed only for the `conpty.dll` / `OpenConsole.exe` it ships (the build VS Code uses);

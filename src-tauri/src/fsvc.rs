@@ -133,11 +133,14 @@ struct WatchEntry {
     refs: usize,
 }
 
+/// (folder, file name) -> generation of its newest change, for debouncing.
+type PendingChanges = Arc<Mutex<HashMap<(String, Option<String>), u64>>>;
+
 /// Ref-counted directory watchers. Watching the parent folder (not the file itself) also catches
 /// editors/tools that save by writing a temp file and renaming it over the original.
 pub struct DirWatchers {
     watchers: Mutex<HashMap<String, WatchEntry>>,
-    pending: Arc<Mutex<HashMap<(String, Option<String>), u64>>>,
+    pending: PendingChanges,
     counter: Arc<AtomicU64>,
     on_change: Arc<dyn Fn(String, Option<String>) + Send + Sync>,
 }

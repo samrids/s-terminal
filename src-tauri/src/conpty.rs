@@ -46,7 +46,10 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-unsafe fn proc_addr(module: HMODULE, name: &str) -> Option<unsafe extern "system" fn() -> isize> {
+/// What GetProcAddress returns; cast to the real signature below.
+type RawProc = unsafe extern "system" fn() -> isize;
+
+unsafe fn proc_addr(module: HMODULE, name: &str) -> Option<RawProc> {
     let cname = std::ffi::CString::new(name).ok()?;
     GetProcAddress(module, windows::core::PCSTR(cname.as_ptr() as *const u8))
 }
@@ -59,10 +62,14 @@ unsafe fn load(path: &str, prefix: &str, is_dll: bool) -> Result<ConptyApi, Stri
         return Err(format!("{path} has no pseudoconsole API (Windows 10 1809+ is required)"));
     };
     Ok(ConptyApi {
-        create: std::mem::transmute::<_, CreateFn>(c),
-        resize: std::mem::transmute::<_, ResizeFn>(r),
-        close: std::mem::transmute::<_, CloseFn>(cl),
-        release: if is_dll { proc_addr(module, "ConptyReleasePseudoConsole").map(|f| std::mem::transmute::<_, ReleaseFn>(f)) } else { None },
+        create: std::mem::transmute::<RawProc, CreateFn>(c),
+        resize: std::mem::transmute::<RawProc, ResizeFn>(r),
+        close: std::mem::transmute::<RawProc, CloseFn>(cl),
+        release: if is_dll {
+            proc_addr(module, "ConptyReleasePseudoConsole").map(|f| std::mem::transmute::<RawProc, ReleaseFn>(f))
+        } else {
+            None
+        },
     })
 }
 

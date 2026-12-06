@@ -5,7 +5,7 @@ description = "s-terminal: a Windows terminal for Claude Code that renders Thai 
 authors = ["Samrid Somboon", "Atchari Wacheesat (original n-terminal)"]
 license = "MIT"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.82"
 
 [lib]
 name = "s_terminal_lib"

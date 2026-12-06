@@ -327,6 +327,7 @@ npm run dev          # tauri dev (Vite + cargo run)
 npm run typecheck
 npm run lint
 cargo test --manifest-path src-tauri/Cargo.toml
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets   # no warnings
 npm run build        # tauri build -> src-tauri/target/release/bundle/nsis/
 ```
 

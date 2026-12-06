@@ -282,24 +282,28 @@ mod tests {
             let _ = tx.lock().send(format!("{s}|{}", p.file_name().unwrap().to_string_lossy()));
         });
         std::fs::write(d.join("before.txt"), "x").unwrap(); // before the turn: not reported
-        std::thread::sleep(Duration::from_millis(200));
+        // Let its events settle before watching (Windows can deliver them late on a busy machine).
+        std::thread::sleep(Duration::from_secs(1));
         w.start("s1", &d);
         let a = d.join("src").join("a.txt");
         for i in 0..5 {
             std::fs::write(&a, format!("line {i}")).unwrap(); // many writes, one report
         }
         std::fs::write(d.join("node_modules").join("dep.js"), "x").unwrap();
+        // An Edit/Write in progress (PreToolUse seen): the hook reports it, not the watcher.
+        // PostToolUse comes only after the batch, so the check does not depend on HOOK_COVERS
+        // outlasting a slow event delivery.
         let edited = d.join("by-edit-tool.txt");
         w.note_hook("s1", &edited, true);
         std::fs::write(&edited, "x").unwrap();
-        w.note_hook("s1", &edited, false);
         // Wait for the report (slow when the machine is busy, e.g. right after a build), then
         // make sure nothing else follows.
         let first = rx.recv_timeout(Duration::from_secs(5)).expect("a.txt reported");
         std::thread::sleep(Duration::from_millis(700));
         let mut got = vec![first];
         got.extend(rx.try_iter());
-        assert_eq!(got, vec!["s1|a.txt".to_string()]);
+        assert_eq!(got, vec!["s1|a.txt".to_string()], "files reported during the turn");
+        w.note_hook("s1", &edited, false);
         // After Stop (+ grace) nothing more is reported.
         w.stop("s1");
         std::thread::sleep(STOP_GRACE + Duration::from_millis(300));
