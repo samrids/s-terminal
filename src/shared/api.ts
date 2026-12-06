@@ -99,6 +99,8 @@ export interface NTermApi {
     unwatchDir(dir: string): void;
     /** Something in a watched folder changed; name is the entry, or null if unknown. */
     onChanged(cb: (dir: string, name: string | null) => void): Unsubscribe;
+    /** Absolute paths of files/folders dropped from Windows Explorer (from a drop event). */
+    droppedPaths(files: File[]): Promise<string[]>;
   };
   /** Which files Claude Code edits in our terminals (reported by its hook). */
   claude: {

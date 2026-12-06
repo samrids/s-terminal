@@ -3113,6 +3113,7 @@ dependencies = [
  "tauri-winrt-notification",
  "tokio",
  "uuid",
+ "webview2-com",
  "windows",
 ]
 

@@ -353,7 +353,8 @@ export function TerminalView(props: Props) {
       className={`terminal-pane${dropping ? ' drop-target' : ''}`}
       style={{ display: visible ? 'block' : 'none' }}
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes(DRAG_PATH)) {
+        // A path from the file tree, or files from Windows Explorer.
+        if (e.dataTransfer.types.includes(DRAG_PATH) || e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
           e.dataTransfer.dropEffect = 'copy';
           setDropping(true);
@@ -366,15 +367,30 @@ export function TerminalView(props: Props) {
       }}
       onDrop={(e) => {
         setDropping(false);
-        const path = e.dataTransfer.getData(DRAG_PATH);
         const term = handleRef.current?.term;
-        if (!path || !term) {
+        if (!term) {
           return;
         }
-        e.preventDefault();
+        const kind = shell ?? settings.defaultShell;
         // Typed, not run (like VS Code). Pasted so Claude Code sees it as one paste.
-        term.paste(formatPathForShell(path, shell ?? settings.defaultShell));
-        term.focus();
+        const type = (paths: string[]): void => {
+          if (paths.length > 0) {
+            term.paste(paths.map((p) => formatPathForShell(p, kind)).join(' '));
+          }
+          term.focus();
+        };
+        const path = e.dataTransfer.getData(DRAG_PATH);
+        if (path) {
+          e.preventDefault();
+          type([path]);
+          return;
+        }
+        // From Explorer: the files must be taken now; their paths come back from main.
+        const files = Array.from(e.dataTransfer.files);
+        if (files.length > 0) {
+          e.preventDefault();
+          void window.nterm.fs.droppedPaths(files).then(type);
+        }
       }}
     >
       <div ref={containerRef} className="terminal-view" />

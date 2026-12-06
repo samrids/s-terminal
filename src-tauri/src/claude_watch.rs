@@ -281,9 +281,8 @@ mod tests {
         let w = TurnWatcher::new(move |s, p| {
             let _ = tx.lock().send(format!("{s}|{}", p.file_name().unwrap().to_string_lossy()));
         });
-        std::fs::write(d.join("before.txt"), "x").unwrap(); // before the turn: not reported
-        // Let its events settle before watching (Windows can deliver them late on a busy machine).
-        std::thread::sleep(Duration::from_secs(1));
+        // No file is written before start: Windows can report a file's size/time update seconds
+        // after the write (lazy writer), which would test the OS, not the watcher.
         w.start("s1", &d);
         let a = d.join("src").join("a.txt");
         for i in 0..5 {

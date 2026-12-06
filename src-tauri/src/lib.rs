@@ -8,6 +8,7 @@ mod claude_hook;
 mod claude_watch;
 mod config;
 mod conpty;
+mod file_drop;
 mod fsvc;
 mod git;
 mod hotkey;
@@ -641,7 +642,8 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
         // Debug builds keep them so F12 / Ctrl+Shift+I open DevTools.
         .browser_accelerator_keys(cfg!(debug_assertions))
         .zoom_hotkeys_enabled(false)
-        // Let the page use HTML5 drag and drop (dragging projects into groups).
+        // Let the page use HTML5 drag and drop (dragging projects into groups). Files dropped from
+        // Explorer get their paths through file_drop instead.
         .disable_drag_drop_handler()
         // Never navigate the app window; open external links in the default browser.
         .on_navigation(is_app_url)
@@ -652,6 +654,15 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
             NewWindowResponse::Deny
         })
         .build()?;
+
+    // Paths of files dropped from Windows Explorer onto a terminal.
+    #[cfg(windows)]
+    {
+        let drop_emitter = window.clone();
+        file_drop::install(&window, is_app_url, move |paths| {
+            let _ = drop_emitter.emit("drop:paths", paths);
+        })?;
+    }
 
     // Ask before closing when files have unsaved changes.
     let w = window.clone();

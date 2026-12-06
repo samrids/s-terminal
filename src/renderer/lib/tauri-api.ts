@@ -53,6 +53,54 @@ void listen('app:closing', () => {
   closingListeners.forEach((cb) => cb());
 });
 
+/** WebView2's host bridge; only postMessageWithAdditionalObjects is used (see file_drop.rs). */
+interface WebView2Bridge {
+  postMessageWithAdditionalObjects(message: string, objects: ArrayLike<unknown>): void;
+}
+
+function webview2(): WebView2Bridge | undefined {
+  const bridge = (window as unknown as { chrome?: { webview?: Partial<WebView2Bridge> } }).chrome?.webview;
+  return typeof bridge?.postMessageWithAdditionalObjects === 'function' ? (bridge as WebView2Bridge) : undefined;
+}
+
+/** Drop request id -> its pending promise. */
+const dropRequests = new Map<string, (paths: string[]) => void>();
+
+void listen<{ id: string; paths: string[] }>('drop:paths', (e) => {
+  const resolve = dropRequests.get(e.payload.id);
+  if (resolve) {
+    dropRequests.delete(e.payload.id);
+    resolve(e.payload.paths);
+  }
+});
+
+/**
+ * Hands dropped File objects to main, which reads their paths from WebView2. (Tauri's IPC also
+ * sees this message and logs a parse error to the console; harmless.)
+ */
+function droppedPaths(files: File[]): Promise<string[]> {
+  return new Promise((resolve) => {
+    const bridge = webview2();
+    if (!bridge || files.length === 0) {
+      resolve([]);
+      return;
+    }
+    const id = crypto.randomUUID();
+    dropRequests.set(id, resolve);
+    setTimeout(() => {
+      if (dropRequests.delete(id)) {
+        resolve([]);
+      }
+    }, 3000);
+    try {
+      bridge.postMessageWithAdditionalObjects(`nterm-drop:${id}`, files);
+    } catch {
+      dropRequests.delete(id);
+      resolve([]);
+    }
+  });
+}
+
 const subscribe = <T>(set: Set<T>, cb: T): Unsubscribe => {
   set.add(cb);
   return () => set.delete(cb);
@@ -148,6 +196,7 @@ const api: NTermApi = {
     watchDir: (dir) => fire('fs_watch_dir', { dir }),
     unwatchDir: (dir) => fire('fs_unwatch_dir', { dir }),
     onChanged: (cb) => subscribe(fsListeners, cb),
+    droppedPaths,
   },
   claude: {
     onEdit: (cb) => subscribe(claudeListeners, cb),

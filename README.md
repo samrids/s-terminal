@@ -59,7 +59,7 @@ and [`docs/thai-test-results.md`](docs/thai-test-results.md).
 - **Quick Open** (`Ctrl+P`, like VS Code): type a few letters to jump to any terminal, project or file in your
   projects (fuzzy, by name and folder; git-ignored files are left out).
 - **Find** in the terminal (`Ctrl+F`), **Ctrl+click file paths** in the output to open them (at the right line), and
-  **drag a file** from the file tree onto a terminal to type its path.
+  **drag files** from the file tree or Windows Explorer onto a terminal to type their paths.
 - **Show/hide from anywhere**: `Ctrl+Alt+T` (changeable) brings s-terminal to the front from any app, or minimizes it.
 - **Progress on tabs**: programs that report progress with OSC 9;4 (e.g. winget) draw a bar on their tab.
 
