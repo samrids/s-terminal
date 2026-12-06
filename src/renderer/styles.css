@@ -1818,6 +1818,24 @@ body,
   padding: 0 0 2px;
 }
 
+/* What Claude is doing in a terminal (ClaudeActivityLine), under its sidebar row. */
+.side-tab-activity {
+  height: 18px;
+  padding: 0 8px 0 36px;
+  overflow: hidden;
+  color: #b3a59c;
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  user-select: none;
+}
+
+.side-tab-activity.thinking {
+  color: var(--muted);
+  font-style: italic;
+}
+
 .claude-edits-header {
   display: flex;
   align-items: center;

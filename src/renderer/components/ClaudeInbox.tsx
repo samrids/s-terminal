@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Project } from '../../shared/types';
 import type { ClaudeContext } from '../store/claude-context-store';
+import { describeActivity } from '../store/claude-status-store';
 import type { ClaudeStatus } from '../store/claude-status-store';
 import type { Tab } from '../store/workspace-store';
 import { ClaudeContextBadge } from './ClaudeContextBadge';
@@ -144,6 +145,9 @@ export function ClaudeInbox({ tabs, projects, byTab, contextByTab, activeTabId, 
                       </span>
                       {status.state === 'waiting' && status.detail && (
                         <span className="claude-inbox-detail">{status.detail}</span>
+                      )}
+                      {status.state === 'working' && status.activity && (
+                        <span className="claude-inbox-detail">{describeActivity(status.activity)}</span>
                       )}
                     </span>
                     <ClaudeContextBadge context={contextByTab[tab.id]} />

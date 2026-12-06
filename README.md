@@ -51,6 +51,9 @@ See [`docs/vscode-terminal-notes.md`](docs/vscode-terminal-notes.md) and [`docs/
 - **Claude's context per terminal**: the sidebar and the Claude inbox show how full each terminal's Claude context is
   (e.g. `62%`, amber from 70 %, red from 85 %; the tab shows it from 50 %), so you know when to `/compact`. Read from
   the end of Claude Code's own transcript; only the numbers reach the UI.
+- **What Claude is doing**: while Claude works, a line under the terminal in the sidebar (and in the Claude inbox)
+  shows the running step, e.g. `Bash · Run the tests`, `Edit · App.tsx` or `Thinking…`, read from the same transcript
+  (tool names and short descriptions only, never commands or output).
 - **Claude resumes after a restart**: a project terminal that was still running Claude when s-terminal closed runs
   `claude --resume <session>` when it opens again, so the conversation carries on (Settings can turn this off).
 - **Command marks** (like VS Code): a dot next to every command shows whether it succeeded or failed; click it to copy

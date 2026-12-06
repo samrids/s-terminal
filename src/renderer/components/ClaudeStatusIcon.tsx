@@ -1,3 +1,4 @@
+import { describeActivity } from '../store/claude-status-store';
 import type { ClaudeStatus } from '../store/claude-status-store';
 
 interface Props {
@@ -13,7 +14,9 @@ export function ClaudeStatusIcon({ status, prefix }: Props) {
   }
   const text =
     status.state === 'working'
-      ? 'Claude is working'
+      ? status.activity
+        ? `Claude: ${describeActivity(status.activity)}`
+        : 'Claude is working'
       : status.state === 'waiting'
         ? (status.detail ?? 'Claude is waiting for you')
         : 'Claude finished (not seen yet)';

@@ -6,6 +6,7 @@ import { useFadingScrollbar } from '../lib/use-fading-scrollbar';
 import { describeSync, useGitSyncPolling, useProjectSync } from '../store/git-sync-store';
 import { effectiveColor, projectColor, samePath, tabsOf } from '../store/workspace-store';
 import type { Tab } from '../store/workspace-store';
+import { ClaudeActivityLine } from './ClaudeActivityLine';
 import { ClaudeEdits } from './ClaudeEdits';
 import { ClaudeStatusIcon } from './ClaudeStatusIcon';
 import { ClaudeContextBadge } from './ClaudeContextBadge';
@@ -219,6 +220,7 @@ export function Sidebar(props: Props) {
           ×
         </button>
       </div>
+      <ClaudeActivityLine status={claudeStatus[tab.id]} />
       <ClaudeEdits tabId={tab.id} root={root} onOpenDiff={props.onOpenClaudeDiff} />
       </Fragment>
     );

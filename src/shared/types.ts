@@ -294,6 +294,18 @@ export interface ClaudeContextEvent {
   model: string | null;
 }
 
+/** What Claude is doing right now (src-tauri/src/claude_activity.rs), event "claude:activity". Sent only while a turn runs. */
+export interface ClaudeActivityEvent {
+  /** PTY session of the terminal Claude runs in. */
+  sessionId: string;
+  /** The running tool; null = Claude is thinking / writing. */
+  tool: string | null;
+  /** e.g. the file name, or Claude's description of a shell command (never the command). */
+  subject: string | null;
+  /** Other tools running at the same time. */
+  more: number;
+}
+
 export type GitDiff = { kind: 'text'; original: string; modified: string } | { kind: 'binary' } | { kind: 'tooLarge' };
 
 /**

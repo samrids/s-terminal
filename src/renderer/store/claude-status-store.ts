@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import type { ClaudeEditEvent } from '../../shared/types';
+import type { ClaudeActivityEvent, ClaudeEditEvent } from '../../shared/types';
 import { notifyClaude, isWatching } from '../lib/claude-notify';
+import { basename } from '../lib/fs-watch';
 import { useClaudeEdits } from './claude-edits-store';
 
 /**
@@ -10,18 +11,46 @@ import { useClaudeEdits } from './claude-edits-store';
  */
 export type ClaudeState = 'working' | 'waiting' | 'done';
 
+/**
+ * What Claude is doing right now (owner decision 2026-12-06): the running tool, read by main
+ * from the end of Claude's transcript (src-tauri/src/claude_activity.rs), or an Edit/Write from the hook.
+ */
+export interface ClaudeActivity {
+  /** undefined = Claude is thinking / writing (no tool running). */
+  tool?: string;
+  /** e.g. the file name, or Claude's description of a shell command. */
+  subject?: string;
+  /** Other tools running at the same time. */
+  more: number;
+}
+
 export interface ClaudeStatus {
   state: ClaudeState;
   /** waiting: what Claude needs, e.g. "Claude needs your permission to use Bash". */
   detail?: string;
   /** When this state started (ms). */
   since: number;
+  /** working / waiting: what Claude is doing (or about to do). */
+  activity?: ClaudeActivity;
+}
+
+const THINKING: ClaudeActivity = { more: 0 };
+
+/** "Bash · Run the tests", "Read · App.tsx +2", "Thinking…" */
+export function describeActivity(a: ClaudeActivity): string {
+  if (!a.tool) {
+    return 'Thinking…';
+  }
+  const what = a.subject ? `${a.tool} · ${a.subject}` : a.tool;
+  return a.more > 0 ? `${what} +${a.more}` : what;
 }
 
 interface ClaudeStatusState {
   /** tab id -> status (missing = Claude idle or not running). */
   byTab: Record<string, ClaudeStatus>;
   handle(e: ClaudeEditEvent): void;
+  /** Main read what Claude is doing from its transcript. */
+  activity(e: ClaudeActivityEvent): void;
   /** The user typed into a terminal (answers a permission prompt / question). */
   input(sessionId: string, data: string): void;
   /** The terminal printed something (Claude's spinner keeps printing while a turn runs). */
@@ -89,17 +118,24 @@ export const useClaudeStatus = create<ClaudeStatusState>((set, get) => {
       const now = Date.now();
       lastOutput.set(e.sessionId, now);
       const cur = get().byTab[tabId];
+      const since = cur?.state === 'working' ? cur.since : now;
       switch (e.phase) {
         case 'prompt':
+          put(tabId, { state: 'working', since, activity: THINKING });
+          break;
         case 'pre':
-        case 'post':
-          if (cur?.state !== 'working') {
-            put(tabId, { state: 'working', since: now });
+        case 'post': {
+          // An edit is about to happen: show it before the transcript says so.
+          const activity: ClaudeActivity | undefined =
+            e.phase === 'pre' && e.tool && e.path ? { tool: e.tool, subject: basename(e.path), more: 0 } : cur?.activity;
+          if (cur?.state !== 'working' || activity !== cur.activity) {
+            put(tabId, { state: 'working', since, activity });
           }
           break;
+        }
         case 'attention': {
           const detail = describeWaiting(e);
-          put(tabId, { state: 'waiting', detail, since: now });
+          put(tabId, { state: 'waiting', detail, since: now, activity: cur?.activity });
           if (cur?.state !== 'waiting') {
             notifyClaude(tabId, 'waiting', detail);
           }
@@ -119,11 +155,29 @@ export const useClaudeStatus = create<ClaudeStatusState>((set, get) => {
       }
     },
 
+    activity(e) {
+      const tabId = tabOf(e.sessionId);
+      const cur = tabId ? get().byTab[tabId] : undefined;
+      // Only while Claude works or waits: a late report after Stop (or an interrupt) is dropped.
+      if (!tabId || !cur || cur.state === 'done') {
+        return;
+      }
+      const activity: ClaudeActivity = { more: e.more };
+      if (e.tool) {
+        activity.tool = e.tool;
+      }
+      if (e.subject) {
+        activity.subject = e.subject;
+      }
+      put(tabId, { ...cur, activity });
+    },
+
     input(sessionId, data) {
       const tabId = tabOf(sessionId);
-      if (tabId && get().byTab[tabId]?.state === 'waiting' && isAnswer(data)) {
+      const cur = tabId ? get().byTab[tabId] : undefined;
+      if (tabId && cur?.state === 'waiting' && isAnswer(data)) {
         lastOutput.set(sessionId, Date.now());
-        put(tabId, { state: 'working', since: Date.now() });
+        put(tabId, { state: 'working', since: Date.now(), activity: cur.activity });
       }
     },
 
@@ -153,6 +207,7 @@ export function startClaudeStatus(): void {
   }
   started = true;
   window.nterm.claude.onEdit((e) => useClaudeStatus.getState().handle(e));
+  window.nterm.claude.onActivity((e) => useClaudeStatus.getState().activity(e));
   setInterval(() => {
     const { byTab } = useClaudeStatus.getState();
     const { tabSession } = useClaudeEdits.getState();

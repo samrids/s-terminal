@@ -9,6 +9,9 @@
 //!
 //! The transcript is only read if it is a `.jsonl` file inside Claude Code's own `projects`
 //! folder (next to the settings file the hook is installed in).
+//!
+//! While a turn runs, the same reads also work out what Claude is doing right now
+//! (claude_activity.rs): the running tool and a short subject, never any output.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -21,15 +24,19 @@ use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::claude_activity::{self, Activity, ActivityEvent};
 use crate::fsvc;
 
 /// Read backwards at most this much (a long tool result can make one line large).
 const MAX_SCAN_BYTES: u64 = 16 * 1024 * 1024;
+/// The newest reply and the results after it are near the end.
+const MAX_ACTIVITY_BYTES: u64 = 4 * 1024 * 1024;
 const CHUNK: u64 = 256 * 1024;
 /// Hook messages often come in bursts (Pre/PostToolUse, Stop): read once after the burst.
 const DEBOUNCE: Duration = Duration::from_millis(400);
-/// While a turn runs, the transcript is re-read this often (Bash-only turns send no hook).
-const TURN_REFRESH: Duration = Duration::from_secs(10);
+/// While a turn runs, the transcript is re-read this often when it changed (Bash-only turns send
+/// no hook, and the activity should follow Claude closely).
+const TURN_REFRESH: Duration = Duration::from_millis(1500);
 
 /// What the renderer gets (event "claude:context").
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -125,31 +132,45 @@ fn memchr_find(hay: &[u8], needle: &[u8]) -> bool {
 
 /// The newest usage in a transcript, reading backwards from the end.
 pub fn scan_transcript(path: &Path) -> std::io::Result<Scan> {
-    let mut f = File::open(path)?;
-    let len = f.metadata()?.len();
-    let stop = len.saturating_sub(MAX_SCAN_BYTES);
+    Ok(scan_back(path, MAX_SCAN_BYTES, scan_line)?.unwrap_or(Scan::Nothing))
+}
+
+/// What Claude is doing now, from the end of the transcript. None = nothing known.
+pub fn scan_activity(path: &Path) -> std::io::Result<Option<Activity>> {
+    let mut scanner = claude_activity::Scanner::default();
+    Ok(match scan_back(path, MAX_ACTIVITY_BYTES, |l| scanner.line(l))? {
+        Some(answer) => answer,
+        None => scanner.finish(),
+    })
+}
+
+/// Feeds the lines of the last `max` bytes of a file to `f`, newest first, until it returns Some.
+fn scan_back<T>(path: &Path, max: u64, mut f: impl FnMut(&[u8]) -> Option<T>) -> std::io::Result<Option<T>> {
+    let mut file = File::open(path)?;
+    let len = file.metadata()?.len();
+    let stop = len.saturating_sub(max);
     let mut pos = len;
     // Bytes of a line that started before the chunk read so far.
     let mut carry: Vec<u8> = Vec::new();
     while pos > stop {
         let start = pos.saturating_sub(CHUNK).max(stop);
         let mut buf = vec![0u8; (pos - start) as usize];
-        f.seek(SeekFrom::Start(start))?;
-        f.read_exact(&mut buf)?;
+        file.seek(SeekFrom::Start(start))?;
+        file.read_exact(&mut buf)?;
         buf.extend_from_slice(&carry);
         let mut lines: Vec<&[u8]> = buf.split(|b| *b == b'\n').collect();
         // The first piece may be the end of a line that starts in an earlier chunk.
         let first = if start > 0 { Some(lines.remove(0)) } else { None };
         for line in lines.iter().rev() {
             let line = line.strip_suffix(b"\r").unwrap_or(line);
-            if let Some(s) = scan_line(line) {
-                return Ok(s);
+            if let Some(s) = f(line) {
+                return Ok(Some(s));
             }
         }
         carry = first.map(<[u8]>::to_vec).unwrap_or_default();
         pos = start;
     }
-    Ok(Scan::Nothing)
+    Ok(None)
 }
 
 /// Claude Code's `projects` folder (transcripts live there), next to its settings file.
@@ -180,30 +201,43 @@ struct State {
     in_turn: HashSet<String>,
     /// session -> (file size, mtime) of the last read, and what was sent.
     last: HashMap<String, ((u64, Option<SystemTime>), ContextEvent)>,
+    /// session -> activity last sent (only while a turn runs).
+    activity: HashMap<String, Option<Activity>>,
 }
 
 #[derive(Clone)]
 pub struct ContextTracker {
     state: Arc<Mutex<State>>,
     emit: Arc<dyn Fn(ContextEvent) + Send + Sync>,
+    emit_activity: Arc<dyn Fn(ActivityEvent) + Send + Sync>,
     alive: Arc<dyn Fn(&str) -> bool + Send + Sync>,
 }
 
 impl ContextTracker {
-    /// `emit` sends an event to the renderer; `alive` says whether a terminal session still exists.
-    pub fn new(emit: impl Fn(ContextEvent) + Send + Sync + 'static, alive: impl Fn(&str) -> bool + Send + Sync + 'static) -> Self {
-        let t = Self { state: Arc::default(), emit: Arc::new(emit), alive: Arc::new(alive) };
+    /// `emit` / `emit_activity` send events to the renderer; `alive` says whether a terminal
+    /// session still exists.
+    pub fn new(
+        emit: impl Fn(ContextEvent) + Send + Sync + 'static,
+        emit_activity: impl Fn(ActivityEvent) + Send + Sync + 'static,
+        alive: impl Fn(&str) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        let t = Self { state: Arc::default(), emit: Arc::new(emit), emit_activity: Arc::new(emit_activity), alive: Arc::new(alive) };
         let bg = t.clone();
         std::thread::Builder::new()
             .name("claude-context".into())
             .spawn(move || loop {
                 std::thread::sleep(TURN_REFRESH);
-                let sessions: Vec<String> = bg.state.lock().in_turn.iter().cloned().collect();
-                for s in sessions {
-                    if (bg.alive)(&s) {
-                        bg.schedule(&s);
-                    } else {
+                let sessions: Vec<(String, Option<PathBuf>)> = {
+                    let st = bg.state.lock();
+                    st.in_turn.iter().map(|s| (s.clone(), st.transcripts.get(s).cloned())).collect()
+                };
+                // Read here, not through schedule(): no thread per tick, and an unchanged file
+                // costs one metadata call.
+                for (s, path) in sessions {
+                    if !(bg.alive)(&s) {
                         bg.forget(&s);
+                    } else if let Some(path) = path {
+                        bg.read(&s, &path);
                     }
                 }
             })
@@ -225,7 +259,9 @@ impl ContextTracker {
                     st.in_turn.insert(session.to_string());
                 }
                 "Stop" => {
+                    // The renderer clears the activity on Stop; the next turn sends it again.
                     st.in_turn.remove(session);
+                    st.activity.remove(session);
                 }
                 _ => {}
             }
@@ -244,6 +280,7 @@ impl ContextTracker {
         st.pending.remove(session);
         st.in_turn.remove(session);
         st.last.remove(session);
+        st.activity.remove(session);
     }
 
     fn schedule(&self, session: &str) {
@@ -282,17 +319,38 @@ impl ContextTracker {
             Ok(_) => ContextEvent { session_id: session.to_string(), tokens: None, window: None, model: None },
             Err(_) => return,
         };
-        let changed = {
+        let in_turn = self.state.lock().in_turn.contains(session);
+        let activity = if in_turn { scan_activity(path).ok() } else { None };
+        let (changed, activity_changed) = {
             let mut st = self.state.lock();
             if !st.transcripts.contains_key(session) {
                 return; // forgotten meanwhile (SessionEnd)
             }
             let changed = st.last.get(session).is_none_or(|(_, prev)| *prev != ev);
             st.last.insert(session.to_string(), (stamp, ev.clone()));
-            changed
+            // Only while the turn still runs (Stop may have come in meanwhile).
+            let activity_changed = match activity {
+                Some(a) if st.in_turn.contains(session) && st.activity.get(session) != Some(&a) => {
+                    st.activity.insert(session.to_string(), a.clone());
+                    Some(a)
+                }
+                _ => None,
+            };
+            (changed, activity_changed)
         };
-        if changed && (self.alive)(session) {
+        if !(self.alive)(session) {
+            return;
+        }
+        if changed {
             (self.emit)(ev);
+        }
+        if let Some(a) = activity_changed {
+            let (tool, subject, more) = match a {
+                Some(Activity::Tool { tool, subject, more }) => (Some(tool), subject, more),
+                // Thinking, or nothing known (e.g. compacted): no tool running.
+                Some(Activity::Thinking) | None => (None, None, 0),
+            };
+            (self.emit_activity)(ActivityEvent { session_id: session.to_string(), tool, subject, more });
         }
     }
 }
