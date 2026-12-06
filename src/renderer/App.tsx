@@ -4,6 +4,7 @@ import { SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH } from '../
 import type { VersionInfo } from '../shared/types';
 import { AboutDialog } from './components/AboutDialog';
 import { AppMenu } from './components/AppMenu';
+import { ClaudeInbox } from './components/ClaudeInbox';
 import { ColorPicker } from './components/ColorPicker';
 import { DiffView } from './components/DiffView';
 import { FileView } from './components/FileView';
@@ -15,7 +16,8 @@ import type { TerminalStatus } from './components/TerminalView';
 import type { TermProgress } from './lib/osc-progress';
 import { refreshPeacock } from './lib/peacock';
 import { startClaudeEdits, useClaudeEdits } from './store/claude-edits-store';
-import { startClaudeStatus, useClaudeStatus } from './store/claude-status-store';
+import { attentionQueue, nextAttention, startClaudeStatus, useClaudeStatus } from './store/claude-status-store';
+import { resumeCommand, startClaudeResume } from './lib/claude-resume';
 import { setKeepOutput, startKeepingOutput } from './lib/terminal-output';
 import { persistNow, useConfigStore } from './store/config-store';
 import { folderName, tabsOf, useWorkspace } from './store/workspace-store';
@@ -33,6 +35,7 @@ export function App() {
   const updateSettings = useConfigStore((s) => s.updateSettings);
 
   const ws = useWorkspace();
+  const claudeByTab = useClaudeStatus((s) => s.byTab);
   const [versions, setVersions] = useState<VersionInfo | undefined>();
   const [statuses, setStatuses] = useState<Record<string, TerminalStatus>>({});
   /** OSC 9;4 progress per terminal tab. */
@@ -51,6 +54,7 @@ export function App() {
   useEffect(() => {
     startClaudeEdits();
     startClaudeStatus();
+    startClaudeResume();
     startKeepingOutput();
     void load().then(() => {
       useWorkspace.getState().hydrate(useConfigStore.getState().config);
@@ -125,6 +129,24 @@ export function App() {
     },
     [refocus],
   );
+
+  const showTab = useCallback(
+    (id: string) => {
+      useWorkspace.getState().activate(id);
+      refocus();
+    },
+    [refocus],
+  );
+
+  /** Ctrl+Shift+J: the next terminal where Claude waits for you or finished (owner decision 2026-12-06). */
+  const jumpToAttention = useCallback(() => {
+    const st = useWorkspace.getState();
+    const queue = attentionQueue(useClaudeStatus.getState().byTab, new Set(st.tabs.map((t) => t.id)));
+    const next = nextAttention(queue, st.activeTabId);
+    if (next) {
+      showTab(next);
+    }
+  }, [showTab]);
 
   const addProject = useCallback(async () => {
     const path = await window.nterm.dialog.pickFolder();
@@ -222,6 +244,8 @@ export function App() {
         refocus();
       } else if (key === 'l' && e.shiftKey) {
         openClaude();
+      } else if (key === 'j' && e.shiftKey) {
+        jumpToAttention();
       } else if (key === 'b' && !e.shiftKey) {
         st.toggleSidebar();
         refocus();
@@ -237,7 +261,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [closeTab, newTerminal, openClaude, refocus]);
+  }, [closeTab, newTerminal, openClaude, jumpToAttention, refocus]);
 
   if (!loaded || !ws.hydrated) {
     return null;
@@ -364,6 +388,14 @@ export function App() {
             onNew={() => newTerminal()}
             onOpenClaude={() => openClaude()}
           />
+          <ClaudeInbox
+            tabs={ws.tabs}
+            projects={ws.projects}
+            byTab={claudeByTab}
+            activeTabId={ws.activeTabId}
+            onActivate={showTab}
+            onClosed={refocus}
+          />
           <AppMenu onSettings={() => setSettingsOpen(true)} onAbout={() => setAboutOpen(true)} onClosed={refocus} />
         </div>
         <main className="terminal-area">
@@ -402,6 +434,9 @@ export function App() {
             .filter((tab) => tab.started && tab.kind !== 'file' && tab.kind !== 'diff')
             .map((tab) => {
               const project = ws.projects.find((p) => p.id === tab.projectId);
+              // Claude was still running here when the app closed: resume it (read only when the
+              // shell starts).
+              const resume = resumeCommand(tab, settings);
               return (
                 <TerminalView
                   key={tab.id}
@@ -409,7 +444,7 @@ export function App() {
                   cwd={tab.cwd === '' ? undefined : tab.cwd}
                   fallbackCwd={project?.path}
                   shell={tab.shell}
-                  startupCommand={tab.startupCommand}
+                  startupCommand={resume ?? tab.startupCommand}
                   keepId={tab.projectId ? tab.id : undefined}
                   visible={tab.id === ws.activeTabId}
                   focusToken={focusToken}
@@ -431,6 +466,11 @@ export function App() {
                   }
                   onReady={(cwd, sessionId) => {
                     useClaudeEdits.getState().register(tab.id, sessionId);
+                    if (resume) {
+                      // Set again by the resumed session's SessionStart; a session that can no
+                      // longer be resumed is then not tried on every restart.
+                      ws.setClaudeSession(tab.id, undefined);
+                    }
                     ws.setCwd(tab.id, cwd);
                     if (!tab.cwd) {
                       ws.setAutoTitle(tab.id, folderName(cwd));

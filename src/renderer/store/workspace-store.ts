@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { basename, dirname } from '../lib/fs-watch';
 import { forgetOutput } from '../lib/terminal-output';
+import { isClaudeSessionId } from '../../shared/types';
 import type { AppConfig, Project, ProjectGroup, ShellKind, TabState } from '../../shared/types';
 
 /** Runtime tab state on top of what is persisted. */
@@ -93,6 +94,8 @@ interface WorkspaceState {
   rename(id: string, title: string): void;
   setAutoTitle(id: string, title: string): void;
   setCwd(id: string, cwd: string): void;
+  /** Claude Code's session in a terminal (undefined = `claude` exited). */
+  setClaudeSession(id: string, session: string | undefined): void;
   toggleSidebar(): void;
   /** Open a file in its project (or focus the tab if it is already open). */
   /** Opens (or activates) a file tab; `at` moves the cursor to that line/column. */
@@ -206,6 +209,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         }
         if (t.startupCommand) {
           out.startupCommand = t.startupCommand;
+        }
+        if (t.claudeSession && t.kind !== 'file') {
+          out.claudeSession = t.claudeSession;
         }
         if (t.kind === 'file' && t.filePath) {
           out.kind = 'file';
@@ -453,6 +459,24 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       return;
     }
     set({ tabs: patch(get().tabs, id, (t) => ({ ...t, cwd })) });
+  },
+
+  setClaudeSession(id, session) {
+    const tab = get().tabs.find((t) => t.id === id);
+    if (!tab || tab.claudeSession === session || (session !== undefined && !isClaudeSessionId(session))) {
+      return;
+    }
+    set({
+      tabs: patch(get().tabs, id, (t) => {
+        const next = { ...t };
+        if (session) {
+          next.claudeSession = session;
+        } else {
+          delete next.claudeSession;
+        }
+        return next;
+      }),
+    });
   },
 
   toggleSidebar() {

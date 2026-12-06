@@ -46,6 +46,10 @@ See [`docs/vscode-terminal-notes.md`](docs/vscode-terminal-notes.md) and [`docs/
 - **Claude status and notifications**: every terminal tab (and its project in the sidebar) shows whether Claude is
   working (spinner), **waiting for you** (amber: a permission prompt or a question) or finished (✓). When that happens
   in a terminal you aren't looking at, a Windows notification pops up; click it to jump there.
+- **Claude inbox**: the tray button at the top right lists every terminal running Claude (waiting for you, finished,
+  working), with a badge counting what needs you; `Ctrl+Shift+J` jumps to the next one, longest waiting first.
+- **Claude resumes after a restart**: a project terminal that was still running Claude when s-terminal closed runs
+  `claude --resume <session>` when it opens again, so the conversation carries on (Settings can turn this off).
 - **Command marks** (like VS Code): a dot next to every command shows whether it succeeded or failed; click it to copy
   the command or its output, and use `Ctrl+↑` / `Ctrl+↓` to jump between commands.
 - **Show/hide from anywhere**: `Ctrl+Alt+T` (changeable in Settings) brings s-terminal to the front from any app, or
@@ -92,6 +96,7 @@ npm run dev
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
 | `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copy / paste |
 | `Ctrl+Shift+L` | Open Claude here |
+| `Ctrl+Shift+J` | Next terminal where Claude waits for you or finished |
 | `Ctrl+B` | Toggle the sidebar |
 | `Ctrl+S` | Save the open file |
 | `Ctrl+F` | Find in terminal |

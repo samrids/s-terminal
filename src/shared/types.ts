@@ -46,6 +46,11 @@ export interface TabState {
   color?: string;
   pinned: boolean;
   startupCommand?: string;
+  /**
+   * Claude Code session running in this terminal (from the hook), kept until `claude` exits. A
+   * terminal that still ran Claude when the app closed runs `claude --resume <id>` on restart.
+   */
+  claudeSession?: string;
   order: number;
 }
 
@@ -68,6 +73,8 @@ export interface AppSettings {
   globalHotkey: string;
   /** Project terminals show their last output again after a restart (stored in %APPDATA%). */
   restoreOutput: boolean;
+  /** Terminals that still ran Claude Code when the app closed run `claude --resume <id>` on restart. */
+  resumeClaude: boolean;
 }
 
 /** The show/hide shortcuts Settings offers (same list as src-tauri/src/hotkey.rs). */
@@ -135,6 +142,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   notifications: true,
   globalHotkey: 'Ctrl+Alt+T',
   restoreOutput: true,
+  resumeClaude: true,
 };
 
 export const DEFAULT_CONFIG: AppConfig = {
@@ -254,9 +262,9 @@ export interface ClaudeEditEvent {
    * pre = about to edit (or waiting for permission), post = edited (Edit/Write, or a file that
    * changed while Claude was working), stop = Claude finished its turn, prompt = the user sent a
    * new prompt (a new turn starts), attention = Claude waits for the user (permission prompt or a
-   * question), end = `claude` exited.
+   * question), start = `claude` started (or resumed / cleared: a new session id), end = `claude` exited.
    */
-  phase: 'pre' | 'post' | 'stop' | 'prompt' | 'attention' | 'end';
+  phase: 'pre' | 'post' | 'stop' | 'prompt' | 'attention' | 'start' | 'end';
   tool: string | null;
   /** Absolute path (null for stop / prompt / attention / end). */
   path: string | null;
@@ -264,6 +272,15 @@ export interface ClaudeEditEvent {
   detail: string | null;
   /** attention: Claude's own message, when it sent one. */
   text: string | null;
+  /** Claude Code's own session id (a plain id: letters, digits, '-', '_'). */
+  claudeSession: string | null;
+  /** start: the folder `claude` runs in (exists), where it can be resumed. */
+  cwd: string | null;
+}
+
+/** Claude Code session ids are typed into a shell (`claude --resume <id>`): plain ids only. */
+export function isClaudeSessionId(id: string): boolean {
+  return /^[A-Za-z0-9_-]{1,64}$/.test(id);
 }
 
 export type GitDiff = { kind: 'text'; original: string; modified: string } | { kind: 'binary' } | { kind: 'tooLarge' };

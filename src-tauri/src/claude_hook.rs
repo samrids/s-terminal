@@ -13,6 +13,10 @@
 //! The same hook also reports Claude's status per terminal (working / waiting for you / done):
 //! PermissionRequest and some Notification types mean Claude waits for the user, SessionEnd means
 //! `claude` exited.
+//!
+//! Every message also carries Claude Code's own session id (SessionStart reports it as soon as
+//! `claude` starts), so a terminal that still runs Claude when the app closes can run
+//! `claude --resume <id>` after a restart.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -66,6 +70,9 @@ pub struct HookMessage {
     /// Notification: Claude's message, e.g. "Claude needs your permission to use Bash".
     #[serde(default)]
     pub text: Option<String>,
+    /// Claude Code's session id (`claude --resume <id>`); only when it looks like an id.
+    #[serde(default)]
+    pub claude_session: Option<String>,
 }
 
 /// What the renderer gets (event "claude:edit").
@@ -75,7 +82,8 @@ pub struct EditEvent {
     pub session_id: String,
     /// "pre" (about to edit / waiting for permission), "post" (edited), "stop" (turn finished),
     /// "prompt" (the user sent a new prompt: a new turn starts), "attention" (Claude waits for
-    /// the user: a permission prompt or a question), "end" (`claude` exited).
+    /// the user: a permission prompt or a question), "start" (`claude` started, resumed or
+    /// cleared: a new session id), "end" (`claude` exited).
     pub phase: &'static str,
     pub tool: Option<String>,
     pub path: Option<String>,
@@ -83,14 +91,31 @@ pub struct EditEvent {
     pub detail: Option<String>,
     /// attention: Claude's own message, when it sent one.
     pub text: Option<String>,
+    /// Claude Code's session id (see HookMessage::claude_session).
+    pub claude_session: Option<String>,
+    /// start: the folder `claude` runs in (an existing absolute folder), where it can be resumed.
+    pub cwd: Option<String>,
 }
 
 // ---------------------------------------------------------------------------------------------
 // Hook side (runs inside Claude Code's hook process)
 // ---------------------------------------------------------------------------------------------
 
+/// Claude Code's session ids are UUIDs. Anything else is dropped: the id ends up typed into a
+/// shell (`claude --resume <id>`), so it must never carry spaces, quotes or separators.
+pub fn is_claude_session_id(s: &str) -> bool {
+    (1..=64).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
 /// Turns Claude Code's hook JSON into our message. None = nothing to report.
 pub fn message_from_hook(session: &str, input: &Value) -> Option<HookMessage> {
+    let mut msg = message_for_event(session, input)?;
+    msg.claude_session =
+        input.get("session_id").and_then(Value::as_str).filter(|s| is_claude_session_id(s)).map(str::to_string);
+    Some(msg)
+}
+
+fn message_for_event(session: &str, input: &Value) -> Option<HookMessage> {
     let event = input.get("hook_event_name")?.as_str()?.to_string();
     let cwd = input.get("cwd").and_then(Value::as_str).map(str::to_string);
     match event.as_str() {
@@ -115,6 +140,11 @@ pub fn message_from_hook(session: &str, input: &Value) -> Option<HookMessage> {
             }
             let text = input.get("message").and_then(Value::as_str).map(|m| m.chars().take(MAX_TEXT_CHARS).collect());
             Some(HookMessage { session: session.into(), event, detail: Some(kind.into()), text, cwd, ..Default::default() })
+        }
+        // `claude` started (or resumed / cleared / compacted): its session id.
+        "SessionStart" => {
+            let source = input.get("source").and_then(Value::as_str).map(|s| s.chars().take(32).collect());
+            Some(HookMessage { session: session.into(), event, detail: source, cwd, ..Default::default() })
         }
         // The prompt itself is never forwarded.
         "Stop" | "UserPromptSubmit" | "SessionEnd" => {
@@ -446,7 +476,7 @@ pub fn merge_hooks(settings: &Value, command: &str) -> Option<Value> {
     let root = out.as_object_mut()?;
     let hooks = root.entry("hooks").or_insert_with(|| json!({}));
     let hooks = hooks.as_object_mut()?;
-    let wanted: [(&str, Option<&str>); 7] = [
+    let wanted: [(&str, Option<&str>); 8] = [
         ("PreToolUse", Some(EDIT_TOOLS)),
         ("PostToolUse", Some(EDIT_TOOLS)),
         ("Stop", None),
@@ -455,6 +485,8 @@ pub fn merge_hooks(settings: &Value, command: &str) -> Option<Value> {
         ("PermissionRequest", None),
         ("Notification", Some("permission_prompt|elicitation_dialog|elicitation_url_dialog|quota_auto_resume_stale")),
         ("SessionEnd", None),
+        // Claude's session id as soon as it starts, for `claude --resume` after a restart.
+        ("SessionStart", None),
     ];
     for (event, matcher) in wanted {
         let list = hooks.entry(event).or_insert_with(|| json!([]));
@@ -527,6 +559,8 @@ mod tests {
         assert!(out["hooks"]["PermissionRequest"][0].get("matcher").is_none());
         assert_eq!(out["hooks"]["Notification"][0]["matcher"], "permission_prompt|elicitation_dialog|elicitation_url_dialog|quota_auto_resume_stale");
         assert_eq!(out["hooks"]["SessionEnd"][0]["hooks"][0]["command"], CMD);
+        assert!(out["hooks"]["SessionStart"][0].get("matcher").is_none());
+        assert_eq!(out["hooks"]["SessionStart"][0]["hooks"][0]["command"], CMD);
         // Second run: nothing to change.
         assert!(merge_hooks(&out, CMD).is_none());
     }
@@ -581,6 +615,25 @@ mod tests {
         assert!(message_from_hook("s1", &idle).is_none());
         let end = json!({ "hook_event_name": "SessionEnd", "reason": "prompt_input_exit" });
         assert_eq!(message_from_hook("s1", &end).unwrap().event, "SessionEnd");
+    }
+
+    #[test]
+    fn forwards_claude_session_ids() {
+        let start = json!({ "hook_event_name": "SessionStart", "session_id": "0f6c2a8e-1b2c-4d5e-8f90-123456789abc",
+            "source": "startup", "cwd": "D:\\proj" });
+        let m = message_from_hook("s1", &start).unwrap();
+        assert_eq!(m.event, "SessionStart");
+        assert_eq!(m.detail.as_deref(), Some("startup"));
+        assert_eq!(m.cwd.as_deref(), Some("D:\\proj"));
+        assert_eq!(m.claude_session.as_deref(), Some("0f6c2a8e-1b2c-4d5e-8f90-123456789abc"));
+        // Every event carries it.
+        let stop = json!({ "hook_event_name": "Stop", "session_id": "abc-123" });
+        assert_eq!(message_from_hook("s1", &stop).unwrap().claude_session.as_deref(), Some("abc-123"));
+        // Anything that is not a plain id never reaches the shell.
+        for bad in ["x; rm -rf /", "a b", "", "'quoted'", &"a".repeat(65)] {
+            let m = message_from_hook("s1", &json!({ "hook_event_name": "Stop", "session_id": bad })).unwrap();
+            assert!(m.claude_session.is_none(), "{bad}");
+        }
     }
 
     #[test]

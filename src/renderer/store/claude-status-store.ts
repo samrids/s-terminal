@@ -169,6 +169,31 @@ export function startClaudeStatus(): void {
   }, 5000);
 }
 
+/**
+ * Terminals that need you, most urgent first: waiting for you (longest waiting first), then
+ * finished and not seen yet (oldest first). Only tabs in `tabIds` (tabs that still exist).
+ */
+export function attentionQueue(byTab: Record<string, ClaudeStatus>, tabIds: ReadonlySet<string>): string[] {
+  const rank = (s: ClaudeStatus): number => (s.state === 'waiting' ? 0 : 1);
+  return Object.entries(byTab)
+    .filter(([id, s]) => tabIds.has(id) && s.state !== 'working')
+    .sort(([, a], [, b]) => rank(a) - rank(b) || a.since - b.since)
+    .map(([id]) => id);
+}
+
+/**
+ * The terminal Ctrl+Shift+J goes to: the first in the queue, or (when you are already on one of
+ * them) the one after it. undefined = nothing else needs you.
+ */
+export function nextAttention(queue: string[], activeId: string | undefined): string | undefined {
+  const i = activeId ? queue.indexOf(activeId) : -1;
+  if (i === -1) {
+    return queue[0];
+  }
+  const next = queue[(i + 1) % queue.length];
+  return next === activeId ? undefined : next;
+}
+
 /** The most urgent status among some tabs (for a project header): waiting > done > working. */
 export function summarize(statuses: (ClaudeStatus | undefined)[]): ClaudeStatus | undefined {
   const rank: Record<ClaudeState, number> = { waiting: 3, done: 2, working: 1 };

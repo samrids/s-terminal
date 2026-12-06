@@ -231,6 +231,18 @@ export function SettingsDialog({ settings, hotkeyError, onChange, onClose }: Pro
             A Windows notification, only for terminals you aren't looking at; click it to open that terminal. Tabs
             always show Claude's status: spinner = working, amber = waiting for you, ✓ = finished.
           </div>
+          <label className="settings-row settings-check">
+            <input
+              type="checkbox"
+              checked={settings.resumeClaude}
+              onChange={(e) => onChange({ resumeClaude: e.target.checked })}
+            />
+            <span>Resume Claude sessions after a restart</span>
+          </label>
+          <div className="settings-hint">
+            A project terminal that was still running Claude when s-terminal closed runs{' '}
+            <code>claude --resume &lt;session&gt;</code> when it opens again, so the conversation carries on.
+          </div>
         </section>
 
         <section className="settings-section">

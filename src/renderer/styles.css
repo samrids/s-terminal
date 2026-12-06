@@ -1314,6 +1314,95 @@ body,
   min-width: 200px;
 }
 
+/* ---- Claude inbox (ClaudeInbox.tsx): every terminal running Claude ---- */
+.claude-inbox .app-menu-button {
+  position: relative;
+}
+
+.claude-inbox .app-menu-button.has-items {
+  color: var(--fg);
+}
+
+.claude-inbox-badge {
+  position: absolute;
+  top: 4px;
+  right: 3px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  border-radius: 7px;
+  background: #2ea043;
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+
+.claude-inbox-badge.waiting {
+  background: #f5a524;
+  color: #1f1f1f;
+}
+
+.context-menu.claude-inbox-dropdown {
+  width: 340px;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.claude-inbox-empty {
+  padding: 8px 10px;
+  color: var(--muted);
+}
+
+.claude-inbox-heading {
+  padding: 6px 10px 2px;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.context-menu-item.claude-inbox-item {
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.claude-inbox-item.active {
+  background: #2a2d2e;
+}
+
+.claude-inbox-item.active:hover {
+  background: #04395e;
+}
+
+.claude-inbox-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.claude-inbox-title,
+.claude-inbox-detail {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.claude-inbox-detail {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.claude-inbox-footer {
+  padding: 4px 10px 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
 /* ---- Project groups (sidebar) ---- */
 .sidebar-header-actions {
   display: inline-flex;

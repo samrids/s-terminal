@@ -33,6 +33,7 @@ fn default_settings() -> Value {
         "notifications": true,
         "globalHotkey": crate::hotkey::DEFAULT,
         "restoreOutput": true,
+        "resumeClaude": true,
     })
 }
 
@@ -93,6 +94,7 @@ pub fn sanitize_settings(raw: Option<&Value>) -> Value {
         "useConptyDll": pick("useConptyDll", s.get("useConptyDll").is_some_and(Value::is_boolean)),
         "notifications": pick("notifications", s.get("notifications").is_some_and(Value::is_boolean)),
         "restoreOutput": pick("restoreOutput", s.get("restoreOutput").is_some_and(Value::is_boolean)),
+        "resumeClaude": pick("resumeClaude", s.get("resumeClaude").is_some_and(Value::is_boolean)),
         "globalHotkey": pick(
             "globalHotkey",
             s.get("globalHotkey").and_then(Value::as_str).is_some_and(|h| crate::hotkey::CHOICES.contains(&h)),
@@ -164,11 +166,16 @@ fn sanitize_tab(raw: &Value, index: usize, project_ids: &HashSet<String>) -> Opt
     if let Some(cmd) = non_empty_str(r.get("startupCommand")) {
         t.insert("startupCommand".into(), json!(truncate(cmd, 1000)));
     }
+    // Typed into the shell as `claude --resume <id>`: a plain id only.
+    if let Some(sid) = r.get("claudeSession").and_then(Value::as_str).filter(|s| crate::claude_hook::is_claude_session_id(s)) {
+        t.insert("claudeSession".into(), json!(sid));
+    }
     if r.get("kind").and_then(Value::as_str) == Some("file") {
         let fp = is_abs_path(r.get("filePath"))?;
         t.insert("kind".into(), json!("file"));
         t.insert("filePath".into(), json!(fp));
         t.remove("startupCommand");
+        t.remove("claudeSession");
     }
     // Only project terminals and pinned tabs are persisted.
     (project_id.is_some() || pinned).then_some(Value::Object(t))
@@ -355,9 +362,10 @@ mod tests {
                 { "id": "p3", "path": "relative" }
             ],
             "tabs": [
-                { "id": "t1", "projectId": "p1", "cwd": "C:\\a", "shell": "cmd" },
+                { "id": "t1", "projectId": "p1", "cwd": "C:\\a", "shell": "cmd", "claudeSession": "0f6c2a8e-1b2c-4d5e-8f90-123456789abc" },
                 { "id": "t2", "projectId": null, "cwd": "C:\\a" },
-                { "id": "t3", "projectId": "p1", "cwd": "C:\\a", "kind": "file", "filePath": "C:\\a\\.env", "startupCommand": "x" }
+                { "id": "t3", "projectId": "p1", "cwd": "C:\\a", "kind": "file", "filePath": "C:\\a\\.env", "startupCommand": "x", "claudeSession": "abc" },
+                { "id": "t4", "projectId": "p1", "cwd": "C:\\a", "claudeSession": "abc & calc" }
             ],
             "activeTabId": "t2",
             "settings": { "sidebarWidth": 9999, "renderer": "nope", "fontSize": 16, "lineHeight": 7, "fontFamily": "  " }
@@ -366,10 +374,14 @@ mod tests {
         assert_eq!(c["version"], 2);
         assert_eq!(c["projects"].as_array().unwrap().len(), 1);
         assert!(c["projects"][0].get("groupId").is_none());
-        assert_eq!(c["tabs"].as_array().unwrap().len(), 2);
+        assert_eq!(c["tabs"].as_array().unwrap().len(), 3);
         assert_eq!(c["tabs"][0]["shell"], "cmd");
+        assert_eq!(c["tabs"][0]["claudeSession"], "0f6c2a8e-1b2c-4d5e-8f90-123456789abc");
         assert_eq!(c["tabs"][1]["kind"], "file");
         assert!(c["tabs"][1].get("startupCommand").is_none());
+        assert!(c["tabs"][1].get("claudeSession").is_none());
+        // Not a plain id: dropped (it would be typed into a shell).
+        assert!(c["tabs"][2].get("claudeSession").is_none());
         assert!(c.get("activeTabId").is_none());
         assert_eq!(c["settings"]["sidebarWidth"], 640);
         assert_eq!(c["settings"]["renderer"], "auto");

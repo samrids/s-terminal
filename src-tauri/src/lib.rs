@@ -477,6 +477,8 @@ fn start_turn_watcher(handle: &tauri::AppHandle, ptys: Arc<PtyManager>, edits: A
                 path: Some(path.to_string_lossy().into_owned()),
                 detail: None,
                 text: None,
+                claude_session: None,
+                cwd: None,
             },
         );
     })
@@ -526,6 +528,7 @@ fn start_claude_hook(
             // Claude waits for the user (permission prompt, a question from an MCP server, ...).
             "PermissionRequest" | "Notification" => "attention",
             "SessionEnd" => "end",
+            "SessionStart" => "start",
             _ => return,
         };
         if matches!(phase, "pre" | "post") && path.is_none() {
@@ -534,6 +537,12 @@ fn start_claude_hook(
         if let (Some(p), "pre") = (&path, phase) {
             edits.snapshot(&msg.session, p);
         }
+        // Where `claude` can be resumed: only an existing folder (the renderer saves it as the
+        // terminal's folder).
+        let cwd = match phase {
+            "start" => msg.cwd.filter(|c| Path::new(c).is_absolute() && Path::new(c).is_dir()),
+            _ => None,
+        };
         let _ = emitter.emit(
             "claude:edit",
             claude_hook::EditEvent {
@@ -543,6 +552,8 @@ fn start_claude_hook(
                 path: path.map(|p| p.to_string_lossy().into_owned()),
                 detail: msg.detail,
                 text: msg.text,
+                claude_session: msg.claude_session,
+                cwd,
             },
         );
     });
