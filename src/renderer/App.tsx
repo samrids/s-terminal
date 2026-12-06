@@ -21,7 +21,7 @@ import { resumeCommand, startClaudeResume } from './lib/claude-resume';
 import { startClaudeContext, useClaudeContext } from './store/claude-context-store';
 import { setKeepOutput, startKeepingOutput } from './lib/terminal-output';
 import { persistNow, useConfigStore } from './store/config-store';
-import { folderName, tabsOf, useWorkspace } from './store/workspace-store';
+import { folderName, stripStatusGlyph, tabsOf, useWorkspace } from './store/workspace-store';
 
 /** Shells set the console title to their own executable path; that's noise, keep the folder name. */
 function isUsefulTitle(title: string): boolean {
@@ -494,7 +494,7 @@ export function App() {
                   }}
                   onTitle={(title) => {
                     if (isUsefulTitle(title)) {
-                      ws.setAutoTitle(tab.id, title);
+                      ws.setAutoTitle(tab.id, stripStatusGlyph(title.trim()));
                     }
                   }}
                   onExit={(code) => {

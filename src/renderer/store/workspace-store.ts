@@ -133,6 +133,20 @@ function withColor<T extends { color?: string }>(item: T, color: string | undefi
   return next;
 }
 
+/**
+ * Claude Code sets the terminal title to its session title (the AI-made "ai-title", or the name
+ * given with /rename) behind a status glyph it animates: "✳ Fix login bug" when idle, spinner
+ * frames such as "◑ Fix login bug" while working. Tabs show Claude's status themselves, so the
+ * glyph is dropped: the title stays still (no re-render or config save per frame) and a glyph
+ * caught mid-animation is never saved. Dingbats (✢ ✳ ✶ ✻ ✽), geometric shapes (◐ ◑ ◒ ◓),
+ * Braille spinners and dots, followed by a space.
+ */
+const STATUS_GLYPH = /^[\u00b7\u2022\u2217\u25a0-\u25ff\u2700-\u27bf\u2800-\u28ff]\s+(?=\S)/u;
+
+export function stripStatusGlyph(title: string): string {
+  return title.replace(STATUS_GLYPH, '');
+}
+
 export function folderName(path: string): string {
   const parts = path.split(/[\\/]+/).filter(Boolean);
   return parts.length > 0 ? parts[parts.length - 1] : path;
@@ -170,7 +184,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const tabs: Tab[] = config.tabs.map((t) => ({
       ...t,
       renamed: t.renamed === true,
-      autoTitle: t.kind === 'file' && t.filePath ? basename(t.filePath) : t.renamed ? folderName(t.cwd) : t.title,
+      // Titles saved before glyphs were stripped may still carry one.
+      title: t.renamed ? t.title : stripStatusGlyph(t.title),
+      autoTitle: t.kind === 'file' && t.filePath ? basename(t.filePath) : t.renamed ? folderName(t.cwd) : stripStatusGlyph(t.title),
       started: false,
       dirty: false,
     }));
@@ -448,6 +464,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   setAutoTitle(id, title) {
+    const tab = get().tabs.find((t) => t.id === id);
+    if (!tab || tab.autoTitle === title) {
+      return; // unchanged: no re-render, no config save
+    }
     set({
       tabs: patch(get().tabs, id, (t) => ({ ...t, autoTitle: title, title: t.renamed ? t.title : title })),
     });
