@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH } from '../shared/types';
+import {
+  DEFAULT_SETTINGS,
+  FONT_SIZE_MAX,
+  FONT_SIZE_MIN,
+  SIDEBAR_DEFAULT_WIDTH,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+} from '../shared/types';
 import type { VersionInfo } from '../shared/types';
 import { AboutDialog } from './components/AboutDialog';
 import { AppMenu } from './components/AppMenu';
@@ -233,6 +240,38 @@ export function App() {
     [refocus],
   );
 
+  /** Ctrl+= / Ctrl+- / Ctrl+0 and Ctrl+wheel (like Windows Terminal): the saved font size. */
+  const zoom = useCallback(
+    (delta: number) => {
+      const current = useConfigStore.getState().config.settings.fontSize;
+      const next = delta === 0 ? DEFAULT_SETTINGS.fontSize : Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, current + delta));
+      if (next !== current) {
+        updateSettings({ fontSize: next });
+      }
+    },
+    [updateSettings],
+  );
+
+  const reopenTab = useCallback(() => {
+    if (useWorkspace.getState().reopenClosedTab()) {
+      refocus();
+    }
+  }, [refocus]);
+
+  // Ctrl+wheel over a terminal changes the text size instead of scrolling.
+  useEffect(() => {
+    const onWheel = (e: WheelEvent): void => {
+      if (!e.ctrlKey || e.deltaY === 0 || !(e.target instanceof Element) || !e.target.closest('.xterm')) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      zoom(e.deltaY < 0 ? 1 : -1);
+    };
+    window.addEventListener('wheel', onWheel, { capture: true, passive: false });
+    return () => window.removeEventListener('wheel', onWheel, { capture: true });
+  }, [zoom]);
+
   // App shortcuts run in the capture phase so xterm never sees them.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
@@ -245,6 +284,15 @@ export function App() {
       let handled = true;
       if (key === 't' && !e.shiftKey) {
         newTerminal();
+      } else if (key === 't' && e.shiftKey) {
+        reopenTab();
+      } else if (key === '=') {
+        zoom(1);
+      } else if (key === '-' && !e.shiftKey) {
+        // Ctrl+Shift+- is Ctrl+_ (undo in Claude Code's input): leave it to the terminal.
+        zoom(-1);
+      } else if (key === '0' && !e.shiftKey) {
+        zoom(0);
       } else if (key === 'w' && !e.shiftKey) {
         if (st.activeTabId) {
           closeTab(st.activeTabId);
@@ -276,7 +324,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [closeTab, newTerminal, openClaude, jumpToAttention, refocus]);
+  }, [closeTab, newTerminal, openClaude, jumpToAttention, refocus, reopenTab, zoom]);
 
   if (!loaded || !ws.hydrated) {
     return null;
@@ -399,6 +447,7 @@ export function App() {
               refocus();
             }}
             onClose={closeTab}
+            onMove={ws.moveTab}
             onRename={ws.rename}
             onNew={() => newTerminal()}
             onOpenClaude={() => openClaude()}

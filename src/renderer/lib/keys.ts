@@ -1,5 +1,15 @@
 /** Physical key codes of the punctuation our shortcuts use. */
-const CODE_KEYS: Record<string, string> = { Comma: ',', Slash: '/', Period: '.' };
+const CODE_KEYS: Record<string, string> = {
+  Comma: ',',
+  Slash: '/',
+  Period: '.',
+  // Zoom: Shift+= ('+') counts as '='; the numpad's + and - too.
+  Equal: '=',
+  Minus: '-',
+  Digit0: '0',
+  NumpadAdd: '=',
+  NumpadSubtract: '-',
+};
 
 /**
  * The key of a shortcut, lower-cased, that also works with a non-Latin keyboard layout.

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DEFAULT_SETTINGS, GLOBAL_HOTKEYS } from '../../shared/types';
+import { DEFAULT_SETTINGS, FONT_SIZE_MAX, FONT_SIZE_MIN, GLOBAL_HOTKEYS } from '../../shared/types';
 import type { AppSettings, RendererKind, ShellKind, TerminalThemeId } from '../../shared/types';
 import { TERMINAL_SCHEMES, terminalScheme } from '../lib/terminal-themes';
 
@@ -11,8 +11,6 @@ interface Props {
   onClose(): void;
 }
 
-const FONT_SIZE_MIN = 8;
-const FONT_SIZE_MAX = 32;
 const LINE_HEIGHT_MIN = 0.8;
 const LINE_HEIGHT_MAX = 2;
 

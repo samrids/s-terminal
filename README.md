@@ -63,6 +63,9 @@ and [`docs/thai-test-results.md`](docs/thai-test-results.md).
 - **Color schemes**: Dark Modern, Dark+, Campbell, One Half Dark, Solarized Dark, Dracula or Tokyo Night (Settings →
   Terminal colors), applied live.
 - **Show/hide from anywhere**: `Ctrl+Alt+T` (changeable) brings s-terminal to the front from any app, or minimizes it.
+- **Handy tab and window basics**: drag tabs to reorder them, `Ctrl+Shift+T` reopens the tab you just closed (and
+  resumes its Claude session), `Ctrl+=` / `Ctrl+-` / `Ctrl+0` or `Ctrl+wheel` change the text size, and the window
+  opens where you left it.
 - **Progress on tabs**: programs that report progress with OSC 9;4 (e.g. winget) draw a bar on their tab.
 
 ### Files and git
@@ -147,11 +150,13 @@ Only one s-terminal runs at a time: if the installed app is open, `npm run dev` 
 |---|---|
 | `Ctrl+T` | New terminal in the current project |
 | `Ctrl+W` | Close tab |
+| `Ctrl+Shift+T` | Reopen the last closed tab |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
 | `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copy / paste |
 | `Ctrl+Shift+L` | Open Claude here |
 | `Ctrl+Shift+J` | Next terminal where Claude waits for you or finished |
 | `Ctrl+B` | Toggle the sidebar |
+| `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Bigger / smaller / default text (also `Ctrl+wheel` over a terminal) |
 | `Ctrl+S` | Save the open file |
 | `Ctrl+F` | Find in terminal |
 | `Ctrl+P` | Quick Open: go to a terminal, project or file |

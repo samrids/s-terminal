@@ -17,6 +17,7 @@ mod pty;
 mod scrollback;
 mod shell;
 mod sys;
+mod window_state;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -51,6 +52,8 @@ struct AppState {
     scrollback: scrollback::Scrollback,
     /// The renderer has kept every terminal's output (or had its chance): the window may close.
     output_kept: AtomicBool,
+    /// The window's size, position and maximized state (saved on exit).
+    window: window_state::WindowState,
 }
 
 impl AppState {
@@ -635,6 +638,8 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     let opener = app.clone();
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("s-terminal")
+        // Shown once the saved size and position are applied (no jump from the default size).
+        .visible(false)
         .inner_size(1200.0, 800.0)
         .min_inner_size(480.0, 300.0)
         .background_color(tauri::window::Color(0x1e, 0x1e, 0x1e, 0xff))
@@ -654,6 +659,7 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
             NewWindowResponse::Deny
         })
         .build()?;
+    restore_window(&window);
 
     // Paths of files dropped from Windows Explorer onto a terminal.
     #[cfg(windows)]
@@ -667,6 +673,9 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
     // Ask before closing when files have unsaved changes.
     let w = window.clone();
     window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
+            track_window(&w);
+        }
         if let WindowEvent::CloseRequested { api, .. } = event {
             let state = w.state::<AppState>();
             let dirty = state.dirty.load(Ordering::SeqCst);
@@ -703,6 +712,43 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<()> {
         }
     });
     Ok(())
+}
+
+/// Put the window where it was last time (if that is still on a screen), then show it.
+fn restore_window(window: &tauri::WebviewWindow) {
+    let saved = window.state::<AppState>().window.saved();
+    let monitors: Vec<window_state::Bounds> = window
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| window_state::Bounds {
+            x: m.position().x,
+            y: m.position().y,
+            width: m.size().width,
+            height: m.size().height,
+        })
+        .collect();
+    if let Some(b) = saved.usable_bounds(&monitors) {
+        // Position first: moving to a screen with another scale can resize the window.
+        let _ = window.set_position(tauri::PhysicalPosition::new(b.x, b.y));
+        let _ = window.set_size(tauri::PhysicalSize::new(b.width, b.height));
+    }
+    if saved.maximized {
+        let _ = window.maximize();
+    }
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+fn track_window(window: &tauri::WebviewWindow) {
+    let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size()) else { return };
+    let bounds = window_state::Bounds { x: pos.x, y: pos.y, width: size.width, height: size.height };
+    let state = window.state::<AppState>();
+    state.window.track(
+        window.is_minimized().unwrap_or(false),
+        window.is_maximized().unwrap_or(false),
+        bounds,
+    );
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -766,7 +812,15 @@ pub fn run() {
                 hotkey: hotkey::Hotkey::default(),
                 scrollback,
                 output_kept: AtomicBool::new(false),
+                window: window_state::WindowState::new(config_dir()),
             });
+            {
+                let handle = handle.clone();
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    handle.state::<AppState>().window.save_if_changed();
+                });
+            }
             create_window(&handle)?;
             Ok(())
         })
@@ -824,6 +878,7 @@ pub fn run() {
                 state.ptys.kill_all();
                 state.watchers.dispose_all();
                 state.config.flush("sync");
+                state.window.save();
             }
         }
     });

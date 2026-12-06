@@ -88,6 +88,14 @@ interface WorkspaceState {
 
   newTab(opts?: NewTabOptions): string;
   closeTab(id: string): void;
+  /**
+   * Reopen the most recently closed tab (Ctrl+Shift+T): a terminal gets a new shell in the same
+   * folder (and resumes its Claude session if Claude still ran in it); a file opens again.
+   * Returns the tab's id, or undefined when nothing is left to reopen.
+   */
+  reopenClosedTab(): string | undefined;
+  /** Move a tab within its group right before `beforeId` (undefined = to the end). */
+  moveTab(id: string, beforeId?: string): void;
   activate(id: string): void;
   /** +1 = next, -1 = previous within the active group (wraps around). */
   cycle(delta: 1 | -1): void;
@@ -165,6 +173,24 @@ function patch(tabs: Tab[], id: string, fn: (t: Tab) => Tab): Tab[] {
 export function tabsOf(tabs: Tab[], projectId: string | null): Tab[] {
   return tabs.filter((t) => t.projectId === projectId).sort((a, b) => a.order - b.order);
 }
+
+/** Give the tabs of one group the orders 0, 1, 2, ... in the order of `ids`. */
+function renumber(tabs: Tab[], ids: string[]): Tab[] {
+  const order = new Map(ids.map((id, i) => [id, i]));
+  return tabs.map((t) => {
+    const i = order.get(t.id);
+    return i === undefined || t.order === i ? t : { ...t, order: i };
+  });
+}
+
+/** A closed tab that Ctrl+Shift+T can bring back (this session only), and where it was. */
+interface ClosedTab {
+  tab: Tab;
+  index: number;
+}
+
+const MAX_CLOSED = 20;
+const closedTabs: ClosedTab[] = [];
 
 export const useWorkspace = create<WorkspaceState>((set, get) => ({
   hydrated: false,
@@ -416,6 +442,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
     const group = tabsOf(tabs, tab.projectId);
     const index = group.findIndex((t) => t.id === id);
+    // Diff tabs are views of something else; reopening one makes little sense.
+    if (tab.kind !== 'diff') {
+      closedTabs.push({ tab, index });
+      if (closedTabs.length > MAX_CLOSED) {
+        closedTabs.shift();
+      }
+    }
     forgetOutput(id);
     set({ tabs: tabs.filter((t) => t.id !== id) });
     if (activeTabId === id) {
@@ -428,6 +461,44 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         set({ activeTabId: undefined, activeProjectId: tab.projectId });
       }
     }
+  },
+
+  reopenClosedTab() {
+    for (let entry = closedTabs.pop(); entry; entry = closedTabs.pop()) {
+      const { tab, index } = entry;
+      const { projects, tabs } = get();
+      // A project removed since then: the tab comes back ungrouped (files need their project).
+      const projectId = projects.some((p) => p.id === tab.projectId) ? tab.projectId : null;
+      if (tab.kind === 'file') {
+        if (!tab.filePath || !projectId) {
+          continue;
+        }
+        return get().openFile(projectId, tab.filePath);
+      }
+      const reopened: Tab = { ...tab, id: crypto.randomUUID(), projectId, started: false, dirty: false };
+      delete reopened.reveal;
+      delete reopened.diff;
+      const group = tabsOf(tabs, projectId).map((t) => t.id);
+      group.splice(Math.min(index, group.length), 0, reopened.id);
+      set({ tabs: renumber([...tabs, reopened], group) });
+      get().activate(reopened.id);
+      return reopened.id;
+    }
+    return undefined;
+  },
+
+  moveTab(id, beforeId) {
+    const { tabs } = get();
+    const tab = tabs.find((t) => t.id === id);
+    if (!tab || id === beforeId) {
+      return;
+    }
+    const group = tabsOf(tabs, tab.projectId)
+      .map((t) => t.id)
+      .filter((t) => t !== id);
+    const at = beforeId ? group.indexOf(beforeId) : -1;
+    group.splice(at === -1 ? group.length : at, 0, id);
+    set({ tabs: renumber(tabs, group) });
   },
 
   activate(id) {

@@ -2276,6 +2276,31 @@ body,
   }
 }
 
+/* Drag to reorder: the dragged tab fades, a line marks where it lands. */
+.tab.dragging {
+  opacity: 0.5;
+}
+
+.tab.drop-before::before,
+.tab.drop-after::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  background: #0078d4;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.tab.drop-before::before {
+  left: -1px;
+}
+
+.tab.drop-after::before {
+  right: -1px;
+}
+
 /* A tab where Claude waits for you stands out even when it isn't the active one. */
 .tab.attention:not(.active) {
   color: #f5c46b;

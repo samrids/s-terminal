@@ -86,6 +86,10 @@ export interface AppSettings {
 /** The show/hide shortcuts Settings offers (same list as src-tauri/src/hotkey.rs). */
 export const GLOBAL_HOTKEYS = ['', 'Ctrl+Alt+T', 'Ctrl+Alt+Space', 'Win+Alt+T', 'Win+`'] as const;
 
+/** Font size limits (Settings, Ctrl+= / Ctrl+-; main clamps the same range). */
+export const FONT_SIZE_MIN = 8;
+export const FONT_SIZE_MAX = 32;
+
 export const SIDEBAR_MIN_WIDTH = 160;
 export const SIDEBAR_MAX_WIDTH = 640;
 export const SIDEBAR_DEFAULT_WIDTH = 240;

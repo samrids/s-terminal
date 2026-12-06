@@ -6,6 +6,10 @@
 export const KEYS = {
   newTerminal: 'Ctrl+T',
   closeTab: 'Ctrl+W',
+  reopenTab: 'Ctrl+Shift+T',
+  zoomIn: 'Ctrl+=',
+  zoomOut: 'Ctrl+-',
+  zoomReset: 'Ctrl+0',
   nextTab: 'Ctrl+Tab',
   prevTab: 'Ctrl+Shift+Tab',
   openClaude: 'Ctrl+Shift+L',
@@ -43,8 +47,15 @@ export function shortcutGroups(hotkey: string): ShortcutGroup[] {
       items: [
         { keys: [KEYS.newTerminal], action: 'New terminal in the current project' },
         { keys: [KEYS.closeTab], action: 'Close tab' },
+        {
+          keys: [KEYS.reopenTab],
+          action: 'Reopen the last closed tab',
+          note: 'A new shell in the same folder; resumes Claude if it was running there',
+        },
         { keys: [KEYS.nextTab, KEYS.prevTab], action: 'Next / previous tab' },
         { keys: [KEYS.toggleSidebar], action: 'Show / hide the sidebar' },
+        { keys: [KEYS.zoomIn, KEYS.zoomOut], action: 'Bigger / smaller text', note: 'Also Ctrl+mouse wheel over a terminal; saved as the font size' },
+        { keys: [KEYS.zoomReset], action: 'Default text size' },
       ],
     },
     {
@@ -112,6 +123,7 @@ export function shortcutGroups(hotkey: string): ShortcutGroup[] {
       title: 'Mouse',
       items: [
         { keys: ['Double-click'], action: 'Rename a tab, project or group' },
+        { keys: ['Drag a tab'], action: 'Reorder the tabs' },
         { keys: ['Right-click'], action: 'Menu of a tab, project, group, file or changed file' },
         { keys: ['Drag'], action: 'Files from the file tree or Explorer onto a terminal type their paths' },
       ],
