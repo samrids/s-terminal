@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Project } from '../../shared/types';
 import { colorStyle } from '../lib/color-style';
+import { KEYS } from '../lib/shortcuts';
 import { effectiveColor } from '../store/workspace-store';
 import type { Tab } from '../store/workspace-store';
 import { EditableTitle } from './EditableTitle';
@@ -99,7 +100,7 @@ export function TabBar(props: Props) {
             )}
             <button
               className="tab-close"
-              title={tab.dirty ? 'Unsaved changes — close (Ctrl+W)' : 'Close (Ctrl+W)'}
+              title={tab.dirty ? `Unsaved changes — close (${KEYS.closeTab})` : `Close (${KEYS.closeTab})`}
               aria-label={`Close ${tab.title}`}
               onClick={(e) => {
                 e.stopPropagation();
@@ -120,10 +121,10 @@ export function TabBar(props: Props) {
           </div>
         );
       })}
-      <button className="tab-new" title="New terminal (Ctrl+T)" aria-label="New terminal" onClick={onNew}>
+      <button className="tab-new" title={`New terminal (${KEYS.newTerminal})`} aria-label="New terminal" onClick={onNew}>
         +
       </button>
-      <button className="tab-claude" title="Open Claude here (Ctrl+Shift+L)" onClick={onOpenClaude}>
+      <button className="tab-claude" title={`Open Claude here (${KEYS.openClaude})`} onClick={onOpenClaude}>
         ✳ Claude
       </button>
     </div>

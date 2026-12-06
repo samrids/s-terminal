@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Project } from '../../shared/types';
+import { KEYS } from '../lib/shortcuts';
 import type { ClaudeContext } from '../store/claude-context-store';
 import { describeActivity } from '../store/claude-status-store';
 import type { ClaudeStatus } from '../store/claude-status-store';
@@ -102,7 +103,7 @@ export function ClaudeInbox({ tabs, projects, byTab, contextByTab, activeTabId, 
     <div ref={ref} className="app-menu claude-inbox">
       <button
         className={`app-menu-button${open ? ' open' : ''}${count > 0 ? ' has-items' : ''}`}
-        title={`${label} (Ctrl+Shift+J: go to the next one)`}
+        title={`${label} (${KEYS.nextAttention}: go to the next one)`}
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -159,7 +160,7 @@ export function ClaudeInbox({ tabs, projects, byTab, contextByTab, activeTabId, 
           })}
           <div className="context-menu-separator" />
           <div className="claude-inbox-footer">
-            <kbd>Ctrl+Shift+J</kbd> next terminal that needs you
+            <kbd>{KEYS.nextAttention}</kbd> next terminal that needs you
           </div>
         </div>
       )}

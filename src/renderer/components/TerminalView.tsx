@@ -3,6 +3,7 @@ import type { AppSettings, ShellKind } from '../../shared/types';
 import { createXterm } from '../lib/xterm-setup';
 import type { ActiveRenderer, XtermHandle } from '../lib/xterm-setup';
 import { ackData, attachSession } from '../lib/pty-bus';
+import { shortcutKey } from '../lib/keys';
 import { registerCwdTracking } from '../lib/cwd-tracking';
 import { DRAG_PATH, formatPathForShell } from '../lib/path-drop';
 import { registerFileLinks } from '../lib/file-links';
@@ -193,7 +194,7 @@ export function TerminalView(props: Props) {
       if (ev.type !== 'keydown') {
         return true;
       }
-      const key = ev.key.toLowerCase();
+      const key = shortcutKey(ev);
       // Ctrl+Up / Ctrl+Down: previous / next command (VS Code). While a command runs (e.g. claude)
       // the keys belong to it.
       if (ev.ctrlKey && !ev.altKey && !ev.shiftKey && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') && !marks.isRunning()) {

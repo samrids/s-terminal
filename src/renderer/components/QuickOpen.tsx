@@ -4,6 +4,7 @@ import type { Project } from '../../shared/types';
 import { fuzzyMatch, normalizeQuery } from '../lib/fuzzy';
 import type { FuzzyMatch } from '../lib/fuzzy';
 import { basename } from '../lib/fs-watch';
+import { shortcutKey } from '../lib/keys';
 import { projectColor, tabsOf, useWorkspace } from '../store/workspace-store';
 import type { Tab } from '../store/workspace-store';
 import { FileIcon } from './FileIcon';
@@ -184,7 +185,7 @@ export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile 
         setSelected((current + d + items.length) % items.length);
       }
     };
-    if (e.key === 'ArrowDown' || (e.ctrlKey && e.key.toLowerCase() === 'n')) {
+    if (e.key === 'ArrowDown' || (e.ctrlKey && shortcutKey(e) === 'n')) {
       move(1);
     } else if (e.key === 'ArrowUp') {
       move(-1);

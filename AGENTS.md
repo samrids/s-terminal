@@ -82,6 +82,7 @@ src/
       AppMenu.tsx       # ☰ dropdown at the top right (Settings, About)
       SettingsDialog.tsx
       AboutDialog.tsx
+      ShortcutsDialog.tsx # every keyboard shortcut (list in lib/shortcuts.ts)
     store/              # Zustand stores
     lib/xterm-setup.ts  # central xterm config (font, unicode, addons)
   shared/
@@ -288,7 +289,8 @@ Bump `version` and write a migration whenever the schema changes.
 - **Drag a path into a terminal** (owner decision, 2026-12-05; from VS Code): drag a file or folder from the file tree, or files from Windows Explorer (owner decision, 2026-12-06), onto a terminal to type its absolute path there (pasted, never run; several paths separated by spaces). Quoted only when needed for that tab's shell: PowerShell `'...'` (`'` doubled), cmd `"..."`, WSL converted to `/mnt/<drive>/...` and single-quoted. Tauri's drag-drop handler stays off (the sidebar needs HTML5 drag and drop), so the page gets Explorer's files as `File` objects without paths and hands them to main with WebView2's `chrome.webview.postMessageWithAdditionalObjects`; main (`file_drop.rs`) reads each `ICoreWebView2File`'s path and sends the paths back (event `drop:paths`).
 - **File links in terminal output** (owner decision, 2026-12-05; from VS Code): Ctrl+click a file path in a terminal (e.g. Claude Code's `Update(src/app.ts)`, `src\app.ts:42:7`, `C:\x\app.ts(12,5)`, `app.ts#L12`) to open it as a file tab, at that line/column if given. Relative paths resolve from the terminal's last reported folder; soft-wrapped lines count as one line. Only existing files inside a sidebar project become links (checked with `fs.listDir`, so no new IPC); paths with spaces are not detected. URLs keep their own handler.
 - **Quick Open** (owner decision, 2026-12-06; VS Code's Ctrl+P): Ctrl+P (taken from the terminal, like VS Code; a shell's own Ctrl+P is lost) opens a box near the top: with nothing typed it lists every terminal (sidebar order) and project; typing fuzzy-matches (characters in order, word starts and runs score higher; spaces ignored, `/` = `\`) terminal titles (or their project's name), project names and the files of every sidebar project (top 8 / 5 / 50, file-name matches first). Files come from `fs_list_files` (project folder checked with `assertInProject`): `git ls-files --cached --others --exclude-standard` (so git-ignored files are left out; deleted tracked files dropped), or a walk skipping `.git`/`node_modules` outside git; at most 20,000 per project. Lists are cached for the session and refreshed each time it opens. ↑/↓ (Ctrl+N), PageUp/PageDown, Enter opens (terminal → activate, project → select, file → file tab), Esc closes. Names and paths only: no content search (a non-goal).
-- **App menu** (owner decision, 2026-12-04): the ☰ button at the top right opens a dropdown: "Settings…" (Ctrl+,) and "About s-terminal" (app version, "Created by Samrid Somboon" plus "Based on n-terminal, originally created by Atchari Wacheesat", runtime versions).
+- **Keyboard shortcuts** (owner decision, 2026-12-06): ☰ → "Keyboard shortcuts" or Ctrl+Shift+/ (`Ctrl+?`, matched by key position so it works with the Thai layout; not F1, which PowerShell uses for command help) opens a dialog listing every shortcut by group (tabs and terminals, Claude Code, go to, in a terminal, find, files and git, Quick Open, the show/hide shortcut as set in Settings, mouse), with a filter box. The list lives in one place (`src/renderer/lib/shortcuts.ts`); tooltips and menu hints use its `KEYS`, so the help and the buttons say the same thing. When adding or changing a shortcut, update that file too, and match the key with `shortcutKey()` (`src/renderer/lib/keys.ts`), never `e.key` alone: with the Thai layout on, Ctrl+T reports `key` "ะ", so `shortcutKey` takes a Latin letter from `key` and falls back to the key's position (`code`).
+- **App menu** (owner decision, 2026-12-04): the ☰ button at the top right opens a dropdown: "Settings…" (Ctrl+,), "Keyboard shortcuts" (Ctrl+Shift+/) and "About s-terminal" (app version, "Created by Samrid Somboon" plus "Based on n-terminal, originally created by Atchari Wacheesat", runtime versions).
 - **Settings** (Phase 4, 2026-12-05): a dialog with font family (applied on Enter / leaving the field), font size (8–32 px), line height (0.8–2), a Thai preview line, default shell (new terminals only), renderer (`auto`/`webgl`/`dom`) and the bundled-conpty.dll switch (new terminals only), plus "Reset to defaults" (keeps the sidebar width). Changes apply live and are saved right away; main clamps the same ranges when loading. The status bar only shows what is in use (renderer, size, versions); the debug controls that used to sit there moved into this dialog.
 
 ### Keyboard shortcuts
@@ -304,6 +306,7 @@ Bump `version` and write a migration whenever the schema changes.
 | Ctrl+F | Find in terminal |
 | Ctrl+P | Quick Open: go to a terminal, project or file |
 | Ctrl+, | Settings |
+| Ctrl+Shift+/ | Keyboard shortcuts (the full list) |
 | Ctrl+Up / Ctrl+Down | Previous / next command (at a prompt) |
 | Ctrl+Alt+T (system-wide, configurable) | Show / hide s-terminal |
 

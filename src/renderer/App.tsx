@@ -10,11 +10,13 @@ import { DiffView } from './components/DiffView';
 import { FileView } from './components/FileView';
 import { QuickOpen } from './components/QuickOpen';
 import { SettingsDialog } from './components/SettingsDialog';
+import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { Sidebar } from './components/Sidebar';
 import { TabBar } from './components/TabBar';
 import { TerminalView } from './components/TerminalView';
 import type { TerminalStatus } from './components/TerminalView';
 import type { TermProgress } from './lib/osc-progress';
+import { shortcutKey } from './lib/keys';
 import { refreshPeacock } from './lib/peacock';
 import { startClaudeEdits, useClaudeEdits } from './store/claude-edits-store';
 import { attentionQueue, nextAttention, startClaudeStatus, useClaudeStatus } from './store/claude-status-store';
@@ -49,6 +51,7 @@ export function App() {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   /** Why the show/hide shortcut could not be registered (shown in Settings). */
   const [hotkeyError, setHotkeyError] = useState<string | undefined>();
   const closePicker = useCallback(() => setPicker(undefined), []);
@@ -236,7 +239,8 @@ export function App() {
       if (!e.ctrlKey || e.altKey || e.metaKey) {
         return;
       }
-      const key = e.key.toLowerCase();
+      // Works with the Thai layout too (see shortcutKey).
+      const key = shortcutKey(e);
       const st = useWorkspace.getState();
       let handled = true;
       if (key === 't' && !e.shiftKey) {
@@ -255,11 +259,13 @@ export function App() {
       } else if (key === 'b' && !e.shiftKey) {
         st.toggleSidebar();
         refocus();
-      } else if (e.key === ',' && !e.shiftKey) {
+      } else if (key === ',' && !e.shiftKey) {
         setSettingsOpen(true);
       } else if (key === 'p' && !e.shiftKey) {
         // Taken from the terminal like VS Code's Quick Open (a shell's Ctrl+P history key is lost).
         setQuickOpen(true);
+      } else if (key === '/' && e.shiftKey) {
+        setShortcutsOpen(true);
       } else {
         handled = false;
       }
@@ -406,7 +412,12 @@ export function App() {
             onActivate={showTab}
             onClosed={refocus}
           />
-          <AppMenu onSettings={() => setSettingsOpen(true)} onAbout={() => setAboutOpen(true)} onClosed={refocus} />
+          <AppMenu
+            onSettings={() => setSettingsOpen(true)}
+            onShortcuts={() => setShortcutsOpen(true)}
+            onAbout={() => setAboutOpen(true)}
+            onClosed={refocus}
+          />
         </div>
         <main className="terminal-area">
           {ws.tabs
@@ -618,6 +629,15 @@ export function App() {
           onChange={updateSettings}
           onClose={() => {
             setSettingsOpen(false);
+            refocus();
+          }}
+        />
+      )}
+      {shortcutsOpen && (
+        <ShortcutsDialog
+          hotkey={settings.globalHotkey}
+          onClose={() => {
+            setShortcutsOpen(false);
             refocus();
           }}
         />

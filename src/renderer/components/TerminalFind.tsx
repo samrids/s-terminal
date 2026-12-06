@@ -3,6 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { Terminal } from '@xterm/xterm';
 import type { ISearchOptions, SearchAddon } from '@xterm/addon-search';
 import { SEARCH_DECORATIONS } from '../lib/xterm-setup';
+import { shortcutKey } from '../lib/keys';
 
 interface Props {
   term: Terminal;
@@ -89,7 +90,7 @@ export function TerminalFind({ term, search, focusToken, onClose }: Props) {
   };
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>): void => {
-    const key = e.key.toLowerCase();
+    const key = shortcutKey(e);
     let handled = true;
     if (e.key === 'Enter') {
       find(!e.shiftKey, false);

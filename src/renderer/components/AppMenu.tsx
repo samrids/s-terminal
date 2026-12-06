@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { KEYS } from '../lib/shortcuts';
 
 interface Props {
   onSettings(): void;
+  onShortcuts(): void;
   onAbout(): void;
   /** The menu was dismissed without picking anything (Escape): give focus back to the terminal. */
   onClosed(): void;
@@ -16,7 +18,7 @@ function HamburgerIcon() {
 }
 
 /** The ☰ button at the top right and its dropdown. */
-export function AppMenu({ onSettings, onAbout, onClosed }: Props) {
+export function AppMenu({ onSettings, onShortcuts, onAbout, onClosed }: Props) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -68,7 +70,11 @@ export function AppMenu({ onSettings, onAbout, onClosed }: Props) {
         <div className="app-menu-dropdown context-menu" role="menu">
           <button role="menuitem" className="context-menu-item" onClick={pick(onSettings)}>
             <span>Settings…</span>
-            <span className="context-menu-hint">Ctrl+,</span>
+            <span className="context-menu-hint">{KEYS.settings}</span>
+          </button>
+          <button role="menuitem" className="context-menu-item" onClick={pick(onShortcuts)}>
+            <span>Keyboard shortcuts</span>
+            <span className="context-menu-hint">{KEYS.shortcuts}</span>
           </button>
           <div className="context-menu-separator" />
           <button role="menuitem" className="context-menu-item" onClick={pick(onAbout)}>

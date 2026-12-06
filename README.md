@@ -154,6 +154,7 @@ Only one s-terminal runs at a time: if the installed app is open, `npm run dev` 
 | `Ctrl+F` | Find in terminal |
 | `Ctrl+P` | Quick Open: go to a terminal, project or file |
 | `Ctrl+,` | Settings |
+| `Ctrl+Shift+/` | Keyboard shortcuts: the full list (also in the ☰ menu) |
 | `Ctrl+↑` / `Ctrl+↓` | Previous / next command |
 | `Ctrl+Alt+T` (anywhere in Windows) | Show / hide s-terminal (changeable in Settings) |
 

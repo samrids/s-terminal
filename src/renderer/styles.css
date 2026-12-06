@@ -1750,6 +1750,132 @@ body,
   background: #1177bb;
 }
 
+/* ---- Keyboard shortcuts (Ctrl+Shift+/) ---- */
+.shortcuts-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(820px, calc(100vw - 40px));
+  max-height: calc(100vh - 60px);
+  background: #252526;
+  border: 1px solid #454545;
+  border-radius: 8px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+  color: var(--fg);
+}
+
+.shortcuts-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 24px 12px;
+}
+
+.shortcuts-header .settings-title {
+  margin: 0;
+  flex: 1;
+}
+
+.shortcuts-filter {
+  width: 240px;
+  padding: 4px 8px;
+  background: #3c3c3c;
+  border: 1px solid #3c3c3c;
+  border-radius: 3px;
+  color: var(--fg);
+  font: inherit;
+  outline: none;
+}
+
+.shortcuts-filter:focus {
+  border-color: #0078d4;
+}
+
+.shortcuts-body {
+  overflow-y: auto;
+  padding: 0 24px 8px;
+  columns: 2 340px;
+  column-gap: 32px;
+}
+
+/* A line above every group, like the sections in Settings. */
+.shortcuts-group {
+  break-inside: avoid;
+  padding: 10px 0 6px;
+  border-top: 1px solid #333333;
+}
+
+.shortcuts-group h3 {
+  margin: 0 0 6px;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.shortcuts-group table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.shortcuts-group td {
+  padding: 3px 0;
+  vertical-align: top;
+}
+
+.shortcuts-group table {
+  table-layout: fixed;
+}
+
+/* The same width in every group, so the descriptions line up. */
+.shortcuts-keys {
+  width: 134px;
+  white-space: nowrap;
+}
+
+.shortcuts-alt + .shortcuts-alt {
+  margin-top: 3px;
+}
+
+.shortcuts-combo kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+  background: #333333;
+  border: 1px solid #4a4a4a;
+  border-bottom-width: 2px;
+  border-radius: 3px;
+}
+
+.shortcuts-plus {
+  color: var(--muted);
+  font-size: 11px;
+  padding: 0 2px;
+}
+
+.shortcuts-off {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.shortcuts-note {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.shortcuts-empty {
+  padding: 20px 0;
+  color: var(--muted);
+}
+
+.shortcuts-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 24px 14px;
+  border-top: 1px solid #333333;
+}
+
 /* ---- Settings ---- */
 .settings-dialog {
   width: 520px;
