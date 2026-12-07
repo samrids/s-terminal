@@ -84,7 +84,7 @@ the Electron build.
 | T1 | Thai typed in Claude Code's input | ✅ Noom | Four lines of repeated Thai prompt wrap at the right edge; every mark on its base; cursor right after the last character ([screenshot](screenshots/tauri-t1-t4-claude-webgl.png)) |
 | T2 | `ทำงาน ดำน้ำ` + ← → | ✅ Noom | |
 | T3 | Backspace across `ที่` | ✅ Noom | |
-| T4 | Long Thai paragraph from Claude | ✅ Noom | A ~300-word Thai paragraph from Claude, read in this terminal; Thai replies in the same screenshot render correctly |
+| T4 | Long Thai paragraph from Claude | ✅ Noom | A ~300-word Thai paragraph from Claude: wraps at the right edge, nothing overlaps ([screenshot](screenshots/tauri-t4-claude-paragraph-webgl.png), cropped on the right) |
 | T5 | `echo สวัสดีครับ ภาษาไทย` in pwsh | ✅ Noom | ([screenshot](screenshots/tauri-t5-pwsh-webgl.png)); pwsh's `echo` prints each word on its own line, as in Windows Terminal |
 | T6 | Resize with Thai on screen (window edge and Ctrl+B) | ✅ Noom | |
 | T7 | Side-by-side with VS Code terminal | ➖ skipped | Owner decision (2026-12-03) |
