@@ -158,12 +158,14 @@ export function createXterm(initialSettings: AppSettings): XtermHandle {
       webglAddon = addon;
       contextLossListener = addon.onContextLoss(() => {
         console.info('WebGL lost context, disposing of webgl renderer');
+        window.nterm.app.log('warn', 'WebGL lost its context; this terminal now uses the DOM renderer');
         disposeOfWebglRenderer();
       });
       setActive('webgl');
       refreshDimensions();
     } catch (e) {
       console.warn('WebGL could not be loaded. Falling back to the DOM renderer', e);
+      window.nterm.app.log('warn', `WebGL could not be loaded, using the DOM renderer: ${String(e)}`);
       suggestedRendererType = 'dom';
       webglAddon = addon;
       disposeOfWebglRenderer();

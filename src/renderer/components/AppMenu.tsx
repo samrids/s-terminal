@@ -77,6 +77,14 @@ export function AppMenu({ onSettings, onShortcuts, onAbout, onClosed }: Props) {
             <span className="context-menu-hint">{KEYS.shortcuts}</span>
           </button>
           <div className="context-menu-separator" />
+          <button
+            role="menuitem"
+            className="context-menu-item"
+            title="The app's log file: errors and what happened at startup"
+            onClick={pick(() => void window.nterm.app.openLogs().catch(() => undefined))}
+          >
+            <span>Open logs folder</span>
+          </button>
           <button role="menuitem" className="context-menu-item" onClick={pick(onAbout)}>
             <span>About s-terminal</span>
           </button>

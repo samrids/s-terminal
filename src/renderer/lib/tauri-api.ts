@@ -173,6 +173,8 @@ const api: NTermApi = {
   },
   app: {
     versions: () => invoke('app_versions'),
+    log: (level, message) => fire('app_log', { level, message }),
+    openLogs: () => invoke('app_open_logs'),
     setDirtyCount: (count) => fire('app_set_dirty', { count }),
     notify: (tabId, title, body) => invoke('app_notify', { tabId, title, body }),
     onNotificationClick: (cb) => subscribe(notificationListeners, cb),

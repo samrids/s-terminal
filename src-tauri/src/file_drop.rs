@@ -80,7 +80,7 @@ pub fn install(
             })
         };
         if let Err(e) = result {
-            eprintln!("file drop: cannot listen for dropped files: {e}");
+            crate::applog::warn("file-drop", &format!("cannot listen for dropped files: {e}"));
         }
     })
 }

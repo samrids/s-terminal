@@ -46,6 +46,10 @@ export interface NTermApi {
   };
   app: {
     versions(): Promise<VersionInfo>;
+    /** A line in the app's log file (%APPDATA%\s-terminal\logs); short text, never content. */
+    log(level: 'info' | 'warn' | 'error', message: string): void;
+    /** Open File Explorer on the log file. */
+    openLogs(): Promise<void>;
     /** Tell main how many files have unsaved changes (it asks before closing the window). */
     setDirtyCount(count: number): void;
     /** Windows toast + taskbar flash; clicking the toast fires onNotificationClick(tabId). */

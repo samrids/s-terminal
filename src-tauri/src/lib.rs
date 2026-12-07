@@ -2,6 +2,7 @@
 //! The renderer talks to it only through the commands below (see src/renderer/lib/tauri-api.ts),
 //! and every payload is validated here, as in the Electron build.
 
+mod applog;
 mod claude_activity;
 mod claude_context;
 mod claude_hook;
@@ -83,7 +84,10 @@ fn pty_subscribe(state: State<'_, AppState>, on_event: Channel<PtyEvent>) {
 async fn pty_create(state: State<'_, AppState>, opts: PtyCreateOptions) -> CmdResult<pty::PtyCreateResult> {
     let (shell, use_dll) = state.config.settings();
     let ptys = state.ptys.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || ptys.create(opts, shell, use_dll)).await.map_err(|e| e.to_string())??;
+    let result = tauri::async_runtime::spawn_blocking(move || ptys.create(opts, shell, use_dll))
+        .await
+        .map_err(|e| e.to_string())?
+        .inspect_err(|e| applog::error("pty", &format!("cannot start a terminal: {e}")))?;
     smoke(&state.ptys, &result.session_id);
     Ok(result)
 }
@@ -209,6 +213,25 @@ fn app_versions(app: tauri::AppHandle) -> VersionInfo {
     }
 }
 
+/// A line from the page for the log file (errors the page catches, renderer fallbacks).
+#[tauri::command]
+fn app_log(level: String, message: String) {
+    if let Some(level) = applog::Level::parse(&level) {
+        applog::from_page(level, &message);
+    }
+}
+
+/// Opens File Explorer on the log file (our own path; nothing from the page).
+#[tauri::command]
+fn app_open_logs(app: tauri::AppHandle) -> CmdResult<()> {
+    let file = applog::current_file().ok_or("No log file")?;
+    if !file.exists() {
+        // Make sure there is something to select.
+        applog::info("app", "logs folder opened");
+    }
+    app.opener().reveal_item_in_dir(file).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn app_set_dirty(state: State<'_, AppState>, count: usize) {
     state.dirty.store(count, Ordering::SeqCst);
@@ -303,7 +326,7 @@ fn app_notify(app: tauri::AppHandle, tab_id: String, title: String, body: String
             })
             .show();
         if let Err(e) = result {
-            eprintln!("notification: {e}");
+            applog::warn("notification", &e.to_string());
         }
     });
     Ok(())
@@ -669,11 +692,11 @@ fn start_claude_hook(
     // Add/update our entries in ~/.claude/settings.json (owner decision 2026-12-04).
     std::thread::spawn(|| match std::env::current_exe() {
         Ok(exe) => match claude_hook::install(&exe) {
-            Ok(true) => eprintln!("claude hook: installed in Claude Code settings"),
+            Ok(true) => applog::info("claude-hook", "installed in Claude Code settings"),
             Ok(false) => {}
-            Err(e) => eprintln!("claude hook: {e}"),
+            Err(e) => applog::error("claude-hook", &format!("cannot install the hooks: {e}")),
         },
-        Err(e) => eprintln!("claude hook: {e}"),
+        Err(e) => applog::error("claude-hook", &format!("cannot find this exe: {e}")),
     });
 }
 
@@ -846,6 +869,17 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            applog::init(config_dir().join("logs"));
+            applog::info(
+                "app",
+                &format!(
+                    "start s-terminal {} (Tauri {}, WebView2 {}, Windows build {})",
+                    app.package_info().version,
+                    tauri::VERSION,
+                    tauri::webview_version().unwrap_or_else(|_| "unknown".into()),
+                    sys::windows_build_number()
+                ),
+            );
             let handle = app.handle().clone();
             let conpty_dir = app.path().resource_dir().ok().map(|d| d.join("conpty"));
             let version = app.package_info().version.to_string();
@@ -907,6 +941,8 @@ pub fn run() {
             dialog_pick_folder,
             dialog_message,
             app_versions,
+            app_log,
+            app_open_logs,
             app_set_dirty,
             app_notify,
             app_set_hotkey,
@@ -950,6 +986,7 @@ pub fn run() {
     app.run(|app, event| {
         // Kill every PTY before quitting so no shells/claude processes are left behind.
         if let RunEvent::Exit = event {
+            applog::info("app", "exit");
             if let Some(state) = app.try_state::<AppState>() {
                 state.ptys.kill_all();
                 state.watchers.dispose_all();

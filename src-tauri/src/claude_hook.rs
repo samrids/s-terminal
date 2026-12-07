@@ -398,7 +398,7 @@ pub fn start_server(name: String, handle: impl Fn(HookMessage) + Send + Sync + '
                     )
                 };
                 if h == INVALID_HANDLE_VALUE || h.is_invalid() {
-                    eprintln!("claude hook pipe: CreateNamedPipeW failed");
+                    crate::applog::error("claude-hook", "pipe: CreateNamedPipeW failed (retrying in 5 s)");
                     std::thread::sleep(Duration::from_secs(5));
                     continue;
                 }

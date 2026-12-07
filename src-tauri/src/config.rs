@@ -350,7 +350,7 @@ impl ConfigStore {
             .and_then(|_| std::fs::write(&tmp, text))
             .and_then(|_| std::fs::rename(&tmp, self.path()));
         if let Err(e) = res {
-            eprintln!("Failed to save config: {e}");
+            crate::applog::error("config", &format!("cannot save config.json: {e}"));
         }
     }
 }
