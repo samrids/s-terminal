@@ -179,6 +179,30 @@ pub fn read_text_file(path: &Path) -> Result<ReadFileResult, String> {
     Ok(ReadFileResult::Text { content: String::from_utf8_lossy(&buf).into_owned(), mtime_ms: mtime_ms(&meta) })
 }
 
+/// Images larger than this are not previewed.
+pub const MAX_IMAGE_BYTES: u64 = 30 * 1024 * 1024;
+/// Raster formats WebView2 can show in an <img> (SVG opens as text, it is code).
+const IMAGE_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "avif"];
+
+pub fn is_image(path: &Path) -> bool {
+    path.extension().is_some_and(|e| IMAGE_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
+/// The bytes of an image file for the preview tab (only image extensions, at most MAX_IMAGE_BYTES).
+pub fn read_image(path: &Path) -> Result<Vec<u8>, String> {
+    if !is_image(path) {
+        return Err("Not an image file".into());
+    }
+    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("Not a file".into());
+    }
+    if meta.len() > MAX_IMAGE_BYTES {
+        return Err(format!("Image is too large to show ({:.1} MB)", meta.len() as f64 / 1048576.0));
+    }
+    std::fs::read(path).map_err(|e| e.to_string())
+}
+
 /// Writes in place (keeps the file's identity, permissions and hard links). Returns the new mtime.
 pub fn write_text_file(path: &Path, content: &str) -> Result<f64, String> {
     std::fs::write(path, content).map_err(|e| e.to_string())?;
@@ -287,6 +311,16 @@ mod tests {
         assert!(assert_in_project("C:\\Work\\apple\\x", &roots).is_err());
         assert!(assert_in_project("relative\\x", &roots).is_err());
         assert!(assert_in_project("C:\\Work\\app\\src\\..\\..\\app\\ok", &roots).is_ok());
+    }
+
+    #[test]
+    fn image_files() {
+        assert!(is_image(Path::new("C:\\a\\logo.PNG")));
+        assert!(is_image(Path::new("C:\\a\\photo.jpeg")));
+        assert!(!is_image(Path::new("C:\\a\\icon.svg")));
+        assert!(!is_image(Path::new("C:\\a\\.env")));
+        assert!(!is_image(Path::new("C:\\a\\png")));
+        assert!(read_image(Path::new("C:\\a\\secret.txt")).is_err());
     }
 
     #[test]

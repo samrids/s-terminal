@@ -15,6 +15,7 @@ import { ClaudeInbox } from './components/ClaudeInbox';
 import { ColorPicker } from './components/ColorPicker';
 import { DiffView } from './components/DiffView';
 import { FileView } from './components/FileView';
+import { ImageView } from './components/ImageView';
 import { QuickOpen } from './components/QuickOpen';
 import { SettingsDialog } from './components/SettingsDialog';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
@@ -23,6 +24,7 @@ import { TabBar } from './components/TabBar';
 import { TerminalView } from './components/TerminalView';
 import type { TerminalStatus } from './components/TerminalView';
 import type { TermProgress } from './lib/osc-progress';
+import { imageMimeType } from './lib/image-files';
 import { shortcutKey } from './lib/keys';
 import { refreshPeacock } from './lib/peacock';
 import { startClaudeEdits, useClaudeEdits } from './store/claude-edits-store';
@@ -471,17 +473,23 @@ export function App() {
         <main className="terminal-area">
           {ws.tabs
             .filter((tab) => tab.started && tab.kind === 'file' && tab.filePath)
-            .map((tab) => (
-              <FileView
-                key={tab.id}
-                path={tab.filePath ?? ''}
-                settings={settings}
-                visible={tab.id === ws.activeTabId}
-                focusToken={focusToken}
-                reveal={tab.reveal}
-                onDirty={(d) => ws.setDirty(tab.id, d)}
-              />
-            ))}
+            .map((tab) => {
+              const path = tab.filePath ?? '';
+              const mimeType = imageMimeType(path);
+              return mimeType ? (
+                <ImageView key={tab.id} path={path} mimeType={mimeType} visible={tab.id === ws.activeTabId} />
+              ) : (
+                <FileView
+                  key={tab.id}
+                  path={path}
+                  settings={settings}
+                  visible={tab.id === ws.activeTabId}
+                  focusToken={focusToken}
+                  reveal={tab.reveal}
+                  onDirty={(d) => ws.setDirty(tab.id, d)}
+                />
+              );
+            })}
           {ws.tabs
             .filter((tab) => tab.started && tab.kind === 'diff' && tab.diff && tab.filePath)
             .map((tab) => {

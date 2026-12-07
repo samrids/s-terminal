@@ -8,6 +8,8 @@ import type { AppSettings } from '../../shared/types';
 import { editorTheme } from '../lib/editor-theme';
 import { languageFor } from '../lib/editor-languages';
 import { basename, dirname, watchDir } from '../lib/fs-watch';
+import { imageMimeType } from '../lib/image-files';
+import { ImagePreview } from './ImageView';
 
 interface Props {
   /** Project folder (git calls are scoped to it). */
@@ -112,6 +114,7 @@ export function DiffView({ projectDir, filePath, relPath, staged, claudeSession,
     }
   }, [visible, focusToken, load]);
 
+  const imageMime = imageMimeType(filePath);
   const style = {
     display: visible ? 'flex' : 'none',
     '--editor-font': settings.fontFamily,
@@ -143,7 +146,14 @@ export function DiffView({ projectDir, filePath, relPath, staged, claudeSession,
         <span className="diff-side">{claudeSession ? 'Now' : staged ? 'Index (staged)' : 'Working tree'}</span>
       </div>
       {identical && state.kind === 'text' && <div className="file-banner warn"><span>No changes in this view.</span></div>}
-      {state.kind !== 'text' && (
+      {state.kind === 'binary' && imageMime ? (
+        <>
+          <div className="file-banner">
+            <span>Image: no side-by-side diff. Showing the file as it is now.</span>
+          </div>
+          <ImagePreview path={filePath} mimeType={imageMime} />
+        </>
+      ) : state.kind !== 'text' && (
         <div className="file-message">
           {state.kind === 'loading' && 'Loading…'}
           {state.kind === 'binary' && 'Binary file — no text diff.'}

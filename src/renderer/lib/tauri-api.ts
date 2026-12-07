@@ -192,6 +192,7 @@ const api: NTermApi = {
     listDir: (dir) => invoke('fs_list_dir', { dir }),
     listFiles: (root) => invoke('fs_list_files', { root }),
     readFile: (path) => invoke('fs_read_file', { path }),
+    readImage: (path) => invoke<ArrayBuffer>('fs_read_image', { path }),
     writeFile: (path, content) => invoke('fs_write_file', { path, content }),
     watchDir: (dir) => fire('fs_watch_dir', { dir }),
     unwatchDir: (dir) => fire('fs_unwatch_dir', { dir }),

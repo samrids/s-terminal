@@ -349,6 +349,14 @@ async fn fs_read_file(state: State<'_, AppState>, path: String) -> CmdResult<fsv
     tauri::async_runtime::spawn_blocking(move || fsvc::read_text_file(&p)).await.map_err(|e| e.to_string())?
 }
 
+/// An image's bytes for the preview tab, sent raw (an ArrayBuffer in the page, no JSON).
+#[tauri::command]
+async fn fs_read_image(state: State<'_, AppState>, path: String) -> CmdResult<tauri::ipc::Response> {
+    let p = state.in_project(&path)?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || fsvc::read_image(&p)).await.map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 #[tauri::command]
 async fn fs_write_file(state: State<'_, AppState>, path: String, content: String) -> CmdResult<f64> {
     if content.len() as u64 > fsvc::MAX_EDIT_BYTES * 4 {
@@ -852,6 +860,7 @@ pub fn run() {
             fs_list_dir,
             fs_list_files,
             fs_read_file,
+            fs_read_image,
             fs_write_file,
             fs_watch_dir,
             fs_unwatch_dir,

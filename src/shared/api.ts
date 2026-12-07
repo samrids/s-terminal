@@ -93,6 +93,8 @@ export interface NTermApi {
     /** Files in a project for Quick Open: what git tracks or would add, or every file outside git. */
     listFiles(root: string): Promise<FileList>;
     readFile(path: string): Promise<ReadFileResult>;
+    /** Bytes of an image file (png, jpg, gif, webp, bmp, ico, avif) for the preview tab. */
+    readImage(path: string): Promise<ArrayBuffer>;
     /** Returns the new mtime. */
     writeFile(path: string, content: string): Promise<number>;
     watchDir(dir: string): void;
