@@ -169,7 +169,12 @@ export function GitPanel({ projectDir, onOpenDiff, onOpenFile }: Props) {
         return;
       }
       // Same choice VS Code offers when nothing is staged.
-      if (!window.confirm('There are no staged changes.\n\nStage all changes and commit them?')) {
+      if (
+        !(await window.nterm.dialog.confirm('There are no staged changes.\n\nStage all changes and commit them?', {
+          title: 'Commit',
+          okLabel: 'Stage all and commit',
+        }))
+      ) {
         return;
       }
       const okStage = await act('stage', () => window.nterm.git.stageAll(projectDir));

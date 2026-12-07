@@ -61,6 +61,11 @@ impl AppState {
         fsvc::assert_in_project(p, &self.config.project_roots())
     }
 
+    /// An item inside a project that may be renamed or deleted (not the project folder itself).
+    fn project_item(&self, p: &str) -> CmdResult<PathBuf> {
+        fsvc::assert_project_item(p, &self.config.project_roots())
+    }
+
     async fn require_repo(&self, dir: &str) -> CmdResult<PathBuf> {
         let d = self.in_project(dir)?;
         git::repo_root(&d).await.ok_or_else(|| "Not a git repository".to_string())
@@ -150,6 +155,39 @@ async fn dialog_pick_folder(window: tauri::WebviewWindow) -> Option<String> {
         .flatten()
         .and_then(|p| p.into_path().ok())
         .map(|p| p.to_string_lossy().into_owned())
+}
+
+fn clip(s: &str, max: usize) -> String {
+    s.chars().take(max).collect()
+}
+
+/// Native message box for the page, in place of window.confirm / window.alert: the dialog
+/// plugin replaces those with async versions that need a plugin permission the page does not
+/// have, so they never showed and `if (!confirm(...))` went ahead as if OK had been pressed.
+/// With `cancel` it is OK/Cancel and returns whether OK was pressed; otherwise just OK (true).
+#[tauri::command]
+async fn dialog_message(
+    window: tauri::WebviewWindow,
+    message: String,
+    title: Option<String>,
+    ok_label: Option<String>,
+    cancel: bool,
+    warning: bool,
+) -> bool {
+    let ok = clip(ok_label.as_deref().filter(|l| !l.trim().is_empty()).unwrap_or("OK"), 40);
+    let buttons = if cancel {
+        MessageDialogButtons::OkCancelCustom(ok, "Cancel".into())
+    } else {
+        MessageDialogButtons::OkCustom(ok)
+    };
+    let dialog = window
+        .dialog()
+        .message(clip(&message, 4000))
+        .title(clip(title.as_deref().unwrap_or("s-terminal"), 100))
+        .kind(if warning { MessageDialogKind::Warning } else { MessageDialogKind::Info })
+        .buttons(buttons)
+        .parent(&window);
+    tauri::async_runtime::spawn_blocking(move || dialog.blocking_show()).await.unwrap_or(false)
 }
 
 #[derive(Serialize)]
@@ -364,6 +402,31 @@ async fn fs_write_file(state: State<'_, AppState>, path: String, content: String
     }
     let p = state.in_project(&path)?;
     tauri::async_runtime::spawn_blocking(move || fsvc::write_text_file(&p, &content)).await.map_err(|e| e.to_string())?
+}
+
+/// New empty file (`folder` false) or folder called `name` inside `dir`. Returns its path.
+#[tauri::command]
+async fn fs_create(state: State<'_, AppState>, dir: String, name: String, folder: bool) -> CmdResult<String> {
+    let d = state.in_project(&dir)?;
+    tauri::async_runtime::spawn_blocking(move || fsvc::create_entry(&d, &name, folder).map(|p| p.to_string_lossy().into_owned()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Renames a file or folder in its folder (not a project folder itself). Returns the new path.
+#[tauri::command]
+async fn fs_rename(state: State<'_, AppState>, path: String, name: String) -> CmdResult<String> {
+    let p = state.project_item(&path)?;
+    tauri::async_runtime::spawn_blocking(move || fsvc::rename_entry(&p, &name).map(|p| p.to_string_lossy().into_owned()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Moves a file or folder (not a project folder itself) to the Recycle Bin.
+#[tauri::command]
+async fn fs_delete(state: State<'_, AppState>, path: String) -> CmdResult<()> {
+    let p = state.project_item(&path)?;
+    tauri::async_runtime::spawn_blocking(move || fsvc::recycle(&p)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -842,6 +905,7 @@ pub fn run() {
             config_load,
             config_save,
             dialog_pick_folder,
+            dialog_message,
             app_versions,
             app_set_dirty,
             app_notify,
@@ -862,6 +926,9 @@ pub fn run() {
             fs_read_file,
             fs_read_image,
             fs_write_file,
+            fs_create,
+            fs_rename,
+            fs_delete,
             fs_watch_dir,
             fs_unwatch_dir,
             git_status,

@@ -109,6 +109,8 @@ interface WorkspaceState {
   /** Opens (or activates) a file tab; `at` moves the cursor to that line/column. */
   openFile(projectId: string | null, path: string, at?: { line: number; col?: number }): string;
   setDirty(id: string, dirty: boolean): void;
+  /** A file or folder was renamed on disk: file tabs at or under `from` follow it to `to`. */
+  moveFilePath(from: string, to: string): void;
   toggleFiles(projectId: string): void;
   toggleGit(projectId: string): void;
   /** Open (or focus) the diff of one changed file. */
@@ -615,6 +617,29 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       Object.keys(prev).length === Object.keys(colors).length && Object.entries(colors).every(([k, v]) => prev[k] === v);
     if (!same) {
       set({ peacock: colors });
+    }
+  },
+
+  moveFilePath(from, to) {
+    const f = from.replace(/[\\/]+$/, '');
+    const lower = f.toLowerCase();
+    let changed = false;
+    const tabs = get().tabs.map((t) => {
+      const p = t.filePath;
+      if (t.kind !== 'file' || !p) {
+        return t;
+      }
+      const pl = p.toLowerCase();
+      if (pl !== lower && !pl.startsWith(`${lower}\\`)) {
+        return t;
+      }
+      changed = true;
+      const filePath = to + p.slice(f.length);
+      const name = basename(filePath);
+      return { ...t, filePath, cwd: dirname(filePath), autoTitle: name, title: t.renamed ? t.title : name };
+    });
+    if (changed) {
+      set({ tabs });
     }
   },
 

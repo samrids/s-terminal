@@ -106,28 +106,45 @@ export function App() {
 
   const closeTab = useCallback(
     (id: string) => {
+      const finish = (): void => {
+        useWorkspace.getState().closeTab(id);
+        useClaudeEdits.getState().unregister(id);
+        useClaudeStatus.getState().remove(id);
+        useClaudeContext.getState().remove(id);
+        setProgress((p) => {
+          if (!p[id]) {
+            return p;
+          }
+          const next = { ...p };
+          delete next[id];
+          return next;
+        });
+        setStatuses((s) => {
+          const next = { ...s };
+          delete next[id];
+          return next;
+        });
+        refocus();
+      };
       const tab = useWorkspace.getState().tabs.find((t) => t.id === id);
-      if (tab?.dirty && !window.confirm(`"${tab.title}" has unsaved changes. Close without saving?`)) {
+      if (!tab?.dirty) {
+        finish();
         return;
       }
-      useWorkspace.getState().closeTab(id);
-      useClaudeEdits.getState().unregister(id);
-      useClaudeStatus.getState().remove(id);
-      useClaudeContext.getState().remove(id);
-      setProgress((p) => {
-        if (!p[id]) {
-          return p;
-        }
-        const next = { ...p };
-        delete next[id];
-        return next;
-      });
-      setStatuses((s) => {
-        const next = { ...s };
-        delete next[id];
-        return next;
-      });
-      refocus();
+      void window.nterm.dialog
+        .confirm(`"${tab.title}" has unsaved changes.\n\nClose it without saving? Your changes will be lost.`, {
+          title: 'Unsaved changes',
+          okLabel: 'Close without saving',
+          warning: true,
+        })
+        .then((ok) => {
+          // The tab may have been closed some other way while the box was open.
+          if (ok && useWorkspace.getState().tabs.some((t) => t.id === id)) {
+            finish();
+          } else {
+            refocus();
+          }
+        });
     },
     [refocus],
   );
@@ -185,9 +202,11 @@ export function App() {
       count > 0
         ? `Remove "${project.name}" from the sidebar and close its ${count} terminal(s)?\nThe folder itself is not deleted.`
         : `Remove "${project.name}" from the sidebar?\nThe folder itself is not deleted.`;
-    if (window.confirm(msg)) {
-      st.removeProject(id);
-    }
+    void window.nterm.dialog.confirm(msg, { title: 'Remove project', okLabel: 'Remove' }).then((ok) => {
+      if (ok) {
+        useWorkspace.getState().removeProject(id);
+      }
+    });
   }, []);
 
   const removeGroup = useCallback((id: string) => {
@@ -197,9 +216,20 @@ export function App() {
       return;
     }
     const count = st.projects.filter((p) => p.groupId === id).length;
-    if (count === 0 || window.confirm(`Delete the group "${group.name}"?\nIts ${count} project(s) stay in the sidebar.`)) {
+    if (count === 0) {
       st.removeGroup(id);
+      return;
     }
+    void window.nterm.dialog
+      .confirm(`Delete the group "${group.name}"?\nIts ${count} project(s) stay in the sidebar.`, {
+        title: 'Delete group',
+        okLabel: 'Delete',
+      })
+      .then((ok) => {
+        if (ok) {
+          useWorkspace.getState().removeGroup(id);
+        }
+      });
   }, []);
 
   useEffect(() => {
@@ -659,7 +689,7 @@ export function App() {
                   void refreshPeacock();
                 })
                 .catch((e: unknown) => {
-                  window.alert(`Could not save the color to .vscode/settings.json:\n${String(e)}`);
+                  void window.nterm.dialog.alert(`Could not save the color to .vscode/settings.json:\n${String(e)}`);
                 });
             }}
             onClose={closePicker}

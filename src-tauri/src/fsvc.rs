@@ -59,6 +59,113 @@ pub fn assert_in_project(p: &str, roots: &[String]) -> Result<PathBuf, String> {
     }
 }
 
+/// Like `assert_in_project`, but for an item the user creates, renames or deletes: a project
+/// folder itself is refused (it is not ours to rename or delete).
+pub fn assert_project_item(p: &str, roots: &[String]) -> Result<PathBuf, String> {
+    let full = assert_in_project(p, roots)?;
+    if roots.iter().any(|r| key(&normalize(Path::new(r))) == key(&full)) {
+        return Err("A project folder itself cannot be changed here".into());
+    }
+    Ok(full)
+}
+
+/// A file or folder name the user typed: one path segment Windows accepts.
+pub fn valid_name(name: &str) -> Result<(), String> {
+    const RESERVED: [&str; 22] = [
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2",
+        "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ];
+    if name.trim().is_empty() {
+        return Err("A name is required".into());
+    }
+    if name.chars().count() > 255 {
+        return Err("The name is too long".into());
+    }
+    if name == "." || name == ".." {
+        return Err("This name is not allowed".into());
+    }
+    if let Some(c) = name.chars().find(|c| matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || (*c as u32) < 32) {
+        return Err(format!("A name cannot contain {}", if (c as u32) < 32 { "control characters".to_string() } else { format!("\"{c}\"") }));
+    }
+    if name.ends_with('.') || name.ends_with(' ') || name.starts_with(' ') {
+        return Err("A name cannot start with a space or end with a space or a dot".into());
+    }
+    let stem = name.split('.').next().unwrap_or(name).trim_end();
+    if RESERVED.iter().any(|r| stem.eq_ignore_ascii_case(r)) {
+        return Err(format!("\"{stem}\" is a reserved name in Windows"));
+    }
+    Ok(())
+}
+
+/// Creates an empty file or a folder called `name` in `dir`. Never overwrites. Returns its path.
+pub fn create_entry(dir: &Path, name: &str, folder: bool) -> Result<PathBuf, String> {
+    valid_name(name)?;
+    if !dir.is_dir() {
+        return Err("The folder no longer exists".into());
+    }
+    let target = dir.join(name);
+    if std::fs::symlink_metadata(&target).is_ok() {
+        return Err(format!("\"{name}\" already exists here"));
+    }
+    if folder {
+        std::fs::create_dir(&target).map_err(|e| e.to_string())?;
+    } else {
+        std::fs::OpenOptions::new().write(true).create_new(true).open(&target).map_err(|e| e.to_string())?;
+    }
+    Ok(target)
+}
+
+/// Renames a file or folder in place (same parent folder). Never replaces another item; a change
+/// of case only is allowed. Returns the new path.
+pub fn rename_entry(path: &Path, new_name: &str) -> Result<PathBuf, String> {
+    valid_name(new_name)?;
+    std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    let parent = path.parent().ok_or("Cannot rename this item")?;
+    let target = parent.join(new_name);
+    let same_item = key(&target) == key(path);
+    if !same_item && std::fs::symlink_metadata(&target).is_ok() {
+        return Err(format!("\"{new_name}\" already exists here"));
+    }
+    std::fs::rename(path, &target).map_err(|e| e.to_string())?;
+    Ok(target)
+}
+
+/// Moves a file or folder to the Recycle Bin (Windows asks first only if it is too big for it).
+#[cfg(windows)]
+pub fn recycle(path: &Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::Shell::{
+        SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, FO_DELETE,
+        SHFILEOPSTRUCTW,
+    };
+    std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    // pFrom is a list of paths, each ended by NUL, with one more NUL at the end.
+    let mut from: Vec<u16> = path.as_os_str().encode_wide().collect();
+    from.extend([0, 0]);
+    let flags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING;
+    let mut op = SHFILEOPSTRUCTW {
+        wFunc: FO_DELETE,
+        pFrom: PCWSTR(from.as_ptr()),
+        fFlags: flags.0 as u16,
+        ..Default::default()
+    };
+    // SAFETY: `op` and the NUL-terminated `from` buffer live until the call returns.
+    let rc = unsafe { SHFileOperationW(&mut op) };
+    if rc != 0 {
+        return Err(format!("Could not move it to the Recycle Bin (error {rc:#x})"));
+    }
+    if op.fAnyOperationsAborted.as_bool() {
+        return Err("Cancelled".into());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn recycle(_path: &Path) -> Result<(), String> {
+    Err("Moving to the trash is not supported on this platform".into())
+}
+
 #[derive(Serialize)]
 pub struct DirEntry {
     name: String,
@@ -311,6 +418,50 @@ mod tests {
         assert!(assert_in_project("C:\\Work\\apple\\x", &roots).is_err());
         assert!(assert_in_project("relative\\x", &roots).is_err());
         assert!(assert_in_project("C:\\Work\\app\\src\\..\\..\\app\\ok", &roots).is_ok());
+    }
+
+    #[test]
+    fn names_windows_accepts() {
+        for ok in ["a.txt", ".env", "New Folder", "ไฟล์.md", "console.log", "x..y"] {
+            assert!(valid_name(ok).is_ok(), "{ok}");
+        }
+        for bad in ["", "  ", ".", "..", "a/b", "a\\b", "a:b", "a?", "end.", "end ", " start", "CON", "nul.txt", "con.d", "Com1", "a\u{1}"] {
+            assert!(valid_name(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn project_folders_themselves_are_protected() {
+        let roots = vec!["C:\\Work\\app".to_string()];
+        assert!(assert_project_item("C:\\Work\\app", &roots).is_err());
+        assert!(assert_project_item("C:\\work\\APP\\", &roots).is_err());
+        assert!(assert_project_item("C:\\Work\\app\\src", &roots).is_ok());
+        assert!(assert_project_item("C:\\Work\\other", &roots).is_err());
+    }
+
+    #[test]
+    fn create_and_rename_never_overwrite() {
+        let d = std::env::temp_dir().join(format!("nterm-entries-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = create_entry(&d, "a.txt", false).unwrap();
+        assert!(f.is_file());
+        assert!(create_entry(&d, "a.txt", false).is_err());
+        assert!(create_entry(&d, "A.TXT", true).is_err());
+        let sub = create_entry(&d, "sub", true).unwrap();
+        assert!(sub.is_dir());
+        std::fs::write(&f, "keep").unwrap();
+        // Renaming onto an existing item is refused (Windows' rename would replace a file).
+        create_entry(&d, "b.txt", false).unwrap();
+        assert!(rename_entry(&d.join("b.txt"), "a.txt").is_err());
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "keep");
+        // A change of case only is fine.
+        let upper = rename_entry(&f, "A.txt").unwrap();
+        assert!(upper.ends_with("A.txt"));
+        let moved = rename_entry(&upper, "c.txt").unwrap();
+        assert_eq!(std::fs::read_to_string(moved).unwrap(), "keep");
+        assert!(rename_entry(&d.join("c.txt"), "x/y").is_err());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

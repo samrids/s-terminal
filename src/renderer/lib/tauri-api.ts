@@ -153,6 +153,23 @@ const api: NTermApi = {
   },
   dialog: {
     pickFolder: () => invoke('dialog_pick_folder'),
+    confirm: (message, opts) =>
+      invoke<boolean>('dialog_message', {
+        message,
+        title: opts?.title ?? null,
+        okLabel: opts?.okLabel ?? null,
+        cancel: true,
+        warning: opts?.warning ?? false,
+      }),
+    alert: async (message, opts) => {
+      await invoke<boolean>('dialog_message', {
+        message,
+        title: opts?.title ?? null,
+        okLabel: null,
+        cancel: false,
+        warning: opts?.warning ?? true,
+      });
+    },
   },
   app: {
     versions: () => invoke('app_versions'),
@@ -194,6 +211,9 @@ const api: NTermApi = {
     readFile: (path) => invoke('fs_read_file', { path }),
     readImage: (path) => invoke<ArrayBuffer>('fs_read_image', { path }),
     writeFile: (path, content) => invoke('fs_write_file', { path, content }),
+    create: (dir, name, folder) => invoke('fs_create', { dir, name, folder }),
+    rename: (path, name) => invoke('fs_rename', { path, name }),
+    delete: (path) => invoke('fs_delete', { path }),
     watchDir: (dir) => fire('fs_watch_dir', { dir }),
     unwatchDir: (dir) => fire('fs_unwatch_dir', { dir }),
     onChanged: (cb) => subscribe(fsListeners, cb),

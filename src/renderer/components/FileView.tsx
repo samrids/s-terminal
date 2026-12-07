@@ -105,9 +105,10 @@ export function FileView({ path, settings, visible, focusToken, reveal, onDirty 
       }
       if (
         conflictRef.current &&
-        !window.confirm(
+        !(await window.nterm.dialog.confirm(
           'This file was changed on disk (e.g. by Claude) after you started editing.\n\nOverwrite it with your version? Their changes will be lost.',
-        )
+          { title: 'File changed on disk', okLabel: 'Overwrite', warning: true },
+        ))
       ) {
         return;
       }

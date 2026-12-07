@@ -36,6 +36,13 @@ export interface NTermApi {
   };
   dialog: {
     pickFolder(): Promise<string | null>;
+    /**
+     * Native OK/Cancel box; true when OK was pressed. Use this, never window.confirm: the dialog
+     * plugin makes that async (a Promise is always truthy) and it cannot show here anyway.
+     */
+    confirm(message: string, opts?: { title?: string; okLabel?: string; warning?: boolean }): Promise<boolean>;
+    /** Native message box with an OK button (instead of window.alert, which shows nothing here). */
+    alert(message: string, opts?: { title?: string; warning?: boolean }): Promise<void>;
   };
   app: {
     versions(): Promise<VersionInfo>;
@@ -97,6 +104,12 @@ export interface NTermApi {
     readImage(path: string): Promise<ArrayBuffer>;
     /** Returns the new mtime. */
     writeFile(path: string, content: string): Promise<number>;
+    /** New empty file or folder called `name` in `dir` (never overwrites). Returns its path. */
+    create(dir: string, name: string, folder: boolean): Promise<string>;
+    /** Rename a file or folder in its folder (never replaces another item). Returns the new path. */
+    rename(path: string, name: string): Promise<string>;
+    /** Move a file or folder to the Recycle Bin. */
+    delete(path: string): Promise<void>;
     watchDir(dir: string): void;
     unwatchDir(dir: string): void;
     /** Something in a watched folder changed; name is the entry, or null if unknown. */

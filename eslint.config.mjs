@@ -31,6 +31,22 @@ export default tseslint.config(
     files: ['src/renderer/**/*.{ts,tsx}'],
     languageOptions: { globals: globals.browser },
     plugins: { 'react-hooks': reactHooks },
-    rules: reactHooks.configs.recommended.rules,
+    rules: {
+      ...reactHooks.configs.recommended.rules,
+      // The dialog plugin replaces these with async versions the page may not call: confirm()
+      // returns a Promise (always truthy) and nothing shows. Use window.nterm.dialog instead.
+      'no-restricted-properties': [
+        'error',
+        ...['confirm', 'alert', 'prompt'].map((property) => ({
+          object: 'window',
+          property,
+          message: 'Use window.nterm.dialog.confirm / alert (native dialog); window.confirm/alert never show in this app.',
+        })),
+      ],
+      'no-restricted-globals': [
+        'error',
+        ...['confirm', 'alert', 'prompt'].map((name) => ({ name, message: 'Use window.nterm.dialog.confirm / alert.' })),
+      ],
+    },
   },
 );

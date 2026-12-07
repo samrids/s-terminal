@@ -731,6 +731,44 @@ body,
   color: #a0a0a0;
 }
 
+/* Inline name box (new file / new folder / rename). */
+.tree-row.editing,
+.tree-row.editing:hover {
+  background: transparent;
+  cursor: default;
+}
+
+.tree-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.tree-input {
+  height: 18px;
+  padding: 0 4px;
+  font-size: 13px;
+}
+
+.tree-input.invalid {
+  border-color: #be1100;
+}
+
+.tree-input-error {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  padding: 3px 6px;
+  background: #5a1d1d;
+  border: 1px solid #be1100;
+  color: #f0f0f0;
+  font-size: 12px;
+  white-space: normal;
+}
+
 .tree-note {
   color: var(--muted);
   font-style: italic;
