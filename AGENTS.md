@@ -344,7 +344,7 @@ Ctrl+C must be sent to the PTY as SIGINT (it must not copy when there's no selec
 - **Phase 3 — Color:** colors for tabs and projects (pinning dropped).
 - **Phase 4 — Polish:** settings UI, installer, app icon.
 
-At the end of each phase: `npm run typecheck` and `npm run lint` pass, then send the user a short summary (in Thai) and **wait for approval** before the next phase.
+At the end of each phase: `npm run typecheck`, `npm run lint` and `npm test` pass, then send the user a short summary (in Thai) and **wait for approval** before the next phase.
 
 ---
 
@@ -355,6 +355,7 @@ npm install
 npm run dev          # tauri dev (Vite + cargo run)
 npm run typecheck
 npm run lint
+npm test             # vitest: the renderer's pure logic (src/**/*.test.ts, Node, no DOM/Tauri)
 cargo test --manifest-path src-tauri/Cargo.toml
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets   # no warnings
 npm run build        # tauri build -> src-tauri/target/release/bundle/nsis/
@@ -368,6 +369,7 @@ Runs on Windows (🖥) only. Use PowerShell syntax in every script.
 
 - TypeScript strict; no `any` (use `unknown` and narrow)
 - Function components and hooks only
+- Unit tests sit next to the module (`foo.ts` → `foo.test.ts`, vitest). Test pure logic (parsing, quoting, paths, store actions); a test that touches `window.nterm` stubs it with `vi.stubGlobal`. No component/DOM tests for now
 - One xterm instance per tab. Don't destroy it when switching tabs; hide it with CSS and call `fit()` when it becomes visible again
 - On close: `term.dispose()` and kill the PTY every time (no zombie processes)
 - On window close: kill every PTY before quitting
