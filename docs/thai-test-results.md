@@ -103,3 +103,8 @@ glyphs from the fallback font, so `rescaleOverlappingGlyphs` squeezes them. Eigh
 app's xterm options; `'Cascadia Mono', 'Leelawadee UI'` at 16 px with lineHeight 1.2 was the most readable (wider cells,
 room for marks above). It is the default from 2026-12-04, and it is applied to the projects imported from the Electron
 config. Cell widths are unchanged (Unicode 11), so Claude Code's width calculation still matches.
+
+On 2026-12-07 the default list became `'Cascadia Mono', Consolas, 'Leelawadee UI', monospace`. On a Windows Server
+over Remote Desktop, Cascadia Mono was missing, so the cells came from the next font, the proportional Leelawadee UI:
+each cell was as wide as a `W` and the text looked spaced out. With Consolas second, such machines get a monospace
+font; where Cascadia Mono is installed nothing changes (Thai is still drawn by Leelawadee UI).

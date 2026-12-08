@@ -19,7 +19,13 @@ const RENDERERS: [&str; 3] = ["auto", "webgl", "dom"];
 const TERMINAL_THEMES: [&str; 7] = ["dark-modern", "dark-plus", "campbell", "one-half-dark", "solarized-dark", "dracula", "tokyo-night"];
 
 /// Thai-readable font defaults (keep in sync with DEFAULT_SETTINGS in src/shared/types.ts).
-const FONT_FAMILY: &str = "'Cascadia Mono', 'Leelawadee UI', Consolas, monospace";
+/// Consolas comes before Leelawadee UI: where Cascadia Mono is missing (e.g. Windows Server) the
+/// cells must come from a monospace font, not from the proportional Leelawadee UI (wide, spaced-out
+/// cells). Thai still comes from Leelawadee UI, since neither Cascadia Mono nor Consolas has Thai.
+const FONT_FAMILY: &str = "'Cascadia Mono', Consolas, 'Leelawadee UI', monospace";
+/// The default before 0.2.7; a saved copy of it is moved to FONT_FAMILY (same look where Cascadia
+/// Mono is installed). A font list the user typed is kept as it is.
+const OLD_FONT_FAMILY: &str = "'Cascadia Mono', 'Leelawadee UI', Consolas, monospace";
 const FONT_SIZE: i64 = 16;
 const LINE_HEIGHT: f64 = 1.2;
 
@@ -81,6 +87,7 @@ pub fn sanitize_settings(raw: Option<&Value>) -> Value {
     json!({
         "defaultShell": pick("defaultShell", shell_ok),
         "fontFamily": match non_empty_str(s.get("fontFamily")).map(str::trim).filter(|f| !f.is_empty()) {
+            Some(f) if f == OLD_FONT_FAMILY => json!(FONT_FAMILY),
             Some(f) => json!(truncate(f, 512)),
             None => d["fontFamily"].clone(),
         },
@@ -396,6 +403,16 @@ mod tests {
         assert_eq!(c["settings"]["fontSize"], 16);
         assert_eq!(c["settings"]["lineHeight"], 2.0);
         assert_eq!(c["settings"]["fontFamily"], FONT_FAMILY);
+    }
+
+    #[test]
+    fn old_default_font_list_moves_to_the_new_one() {
+        let font = |f: &str| sanitize_settings(Some(&json!({ "fontFamily": f })))["fontFamily"].clone();
+        assert_eq!(font(OLD_FONT_FAMILY), FONT_FAMILY);
+        assert_eq!(font(&format!("  {OLD_FONT_FAMILY} ")), FONT_FAMILY);
+        // The user's own list stays.
+        assert_eq!(font("'Cascadia Mono', 'Leelawadee UI'"), "'Cascadia Mono', 'Leelawadee UI'");
+        assert_eq!(font("Consolas"), "Consolas");
     }
 
     #[test]

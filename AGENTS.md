@@ -176,7 +176,7 @@ When copying code from VS Code: keep the MIT copyright header and add a `THIRD_P
 | node-pty spawn | `useConpty: true` when Windows build ≥ 18309 |
 | Kill/spawn | Keep ≥ 250 ms between kill and spawn on ConPTY; flush data for 250 ms before killing |
 
-Font: VS Code uses the editor font by default (`Consolas, 'Courier New', monospace` on Windows). **s-terminal deviates here (owner decision, 2026-12-04):** the default is `'Cascadia Mono', 'Leelawadee UI', Consolas, monospace`, 16 px, lineHeight 1.2, because Consolas cells are narrower than Thai glyphs, which `rescaleOverlappingGlyphs` then squeezes and makes hard to read. Cell widths still come from Unicode 11, so this changes only how glyphs look. See `docs/thai-test-results.md`. Font family/size stay configurable.
+Font: VS Code uses the editor font by default (`Consolas, 'Courier New', monospace` on Windows). **s-terminal deviates here (owner decision, 2026-12-04):** the default is `'Cascadia Mono', Consolas, 'Leelawadee UI', monospace`, 16 px, lineHeight 1.2, because Consolas cells are narrower than Thai glyphs, which `rescaleOverlappingGlyphs` then squeezes and makes hard to read. Consolas sits before Leelawadee UI (2026-12-07): on a machine without Cascadia Mono (e.g. Windows Server) the cells must come from a monospace font, not from the proportional Leelawadee UI (cells as wide as a `W`, text spaced out); Thai still comes from Leelawadee UI since neither has Thai. A saved copy of the earlier default (`'Cascadia Mono', 'Leelawadee UI', Consolas, monospace`) is moved to the new one on load; a list the user typed is kept. Cell widths still come from Unicode 11, so this changes only how glyphs look. See `docs/thai-test-results.md`. Font family/size stay configurable.
 
 ### Thai characters to watch
 - Zero-width combining marks (width 0): `U+0E31` (ั), `U+0E34–U+0E3A` (ิ ี ึ ื ุ ู ฺ), `U+0E47–U+0E4E` (็ ่ ้ ๊ ๋ ์ ํ ๎)
@@ -187,7 +187,7 @@ Font: VS Code uses the editor font by default (`Consolas, 'Courier New', monospa
 ```ts
 const term = new Terminal({
   allowProposedApi: true,
-  fontFamily: settings.fontFamily,     // default: 'Cascadia Mono', 'Leelawadee UI', Consolas, monospace (VS Code: Consolas, see §4.2)
+  fontFamily: settings.fontFamily,     // default: 'Cascadia Mono', Consolas, 'Leelawadee UI', monospace (VS Code: Consolas, see §4.2)
   fontSize: settings.fontSize,         // default: 16 (VS Code: 14)
   lineHeight: settings.lineHeight,     // default: 1.2 (VS Code on Windows: 1)
   rescaleOverlappingGlyphs: true,

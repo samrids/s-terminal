@@ -143,7 +143,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultShell: 'pwsh',
   // Not VS Code's values: Consolas cells are narrower than Thai glyphs, which get squeezed by
   // rescaleOverlappingGlyphs. Owner decision 2026-12-04, see docs/thai-test-results.md.
-  fontFamily: "'Cascadia Mono', 'Leelawadee UI', Consolas, monospace",
+  // Consolas before Leelawadee UI: without Cascadia Mono (Windows Server) the cells come from a
+  // monospace font; Thai still comes from Leelawadee UI (keep in sync with config.rs).
+  fontFamily: "'Cascadia Mono', Consolas, 'Leelawadee UI', monospace",
   fontSize: 16,
   lineHeight: 1.2,
   renderer: 'auto',
