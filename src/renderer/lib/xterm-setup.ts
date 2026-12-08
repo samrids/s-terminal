@@ -87,6 +87,15 @@ export function createXterm(initialSettings: AppSettings): XtermHandle {
     },
     // AGENTS.md: 10000 (VS Code default is 1000; this does not affect rendering).
     scrollback: 10000,
+    // OSC 8 hyperlinks (Claude Code prints its links this way). Without a handler xterm asks with
+    // window.confirm(), which tauri-plugin-dialog replaces with a command the page may not call, so
+    // the click did nothing. Only http(s) links get here (allowNonHttpProtocols is off); main's
+    // new-window handler opens them in the default browser, like the WebLinksAddon below.
+    linkHandler: {
+      activate: (_e, uri) => {
+        window.open(uri, '_blank');
+      },
+    },
     theme: terminalScheme(settings.terminalTheme).theme,
   });
 
