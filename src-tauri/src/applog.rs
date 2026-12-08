@@ -163,6 +163,15 @@ pub fn from_page(level: Level, msg: &str) -> bool {
     true
 }
 
+/// Local time for file names, e.g. "20261208-091530".
+pub fn file_stamp() -> String {
+    let digits: String = timestamp().chars().filter(char::is_ascii_digit).collect();
+    match (digits.get(..8), digits.get(8..14)) {
+        (Some(day), Some(time)) => format!("{day}-{time}"),
+        _ => digits,
+    }
+}
+
 #[cfg(windows)]
 fn timestamp() -> String {
     // SAFETY: GetLocalTime only fills in the returned struct.

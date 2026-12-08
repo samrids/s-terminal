@@ -927,6 +927,22 @@ pub fn run() {
                 });
             }
             create_window(&handle)?;
+            {
+                // config.json was damaged and recovered: say so (the sidebar may look emptier).
+                let handle = handle.clone();
+                std::thread::spawn(move || {
+                    let Some(msg) = handle.state::<AppState>().config.take_notice() else { return };
+                    let mut dialog = handle
+                        .dialog()
+                        .message(msg)
+                        .title("s-terminal: settings file recovered")
+                        .kind(MessageDialogKind::Warning);
+                    if let Some(w) = handle.get_webview_window("main") {
+                        dialog = dialog.parent(&w);
+                    }
+                    dialog.blocking_show();
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

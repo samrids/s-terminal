@@ -272,6 +272,9 @@ struct State {
     cache: Option<Value>,
     dirty: bool,
     generation: u64,
+    /// config.json could not be read nor moved aside: nothing is written this session, so the
+    /// file is never overwritten with an empty config.
+    read_only: bool,
 }
 
 pub struct ConfigStore {
@@ -280,11 +283,48 @@ pub struct ConfigStore {
     legacy: Vec<Legacy>,
     state: Mutex<State>,
     write_lock: Mutex<()>,
+    /// What to tell the user once the window is up (config.json was damaged and recovered).
+    notice: Mutex<Option<String>>,
 }
+
+/// The last config.json that loaded fine, copied at every start.
+const BACKUP_FILE: &str = "config.bak.json";
 
 fn read_json(path: &Path) -> Option<Value> {
     let text = std::fs::read_to_string(path).ok()?;
     serde_json::from_str::<Value>(text.trim_start_matches('\u{FEFF}')).ok()
+}
+
+enum ReadResult {
+    Missing,
+    Ok(Value),
+    /// The file is there but unusable (why, for the log and the user).
+    Bad(String),
+}
+
+/// Unlike read_json, tells a missing file from a damaged one: a damaged config.json must not be
+/// treated as "no config", or the next save would overwrite every project with an empty list.
+fn read_config(path: &Path) -> ReadResult {
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return ReadResult::Missing,
+        Err(e) => return ReadResult::Bad(format!("cannot read it: {e}")),
+    };
+    let Ok(text) = String::from_utf8(bytes) else { return ReadResult::Bad("it is not UTF-8 text".into()) };
+    match serde_json::from_str::<Value>(text.trim_start_matches('\u{FEFF}')) {
+        Ok(v) if v.is_object() => ReadResult::Ok(v),
+        Ok(_) => ReadResult::Bad("it is not a JSON object".into()),
+        Err(e) => ReadResult::Bad(format!("invalid JSON: {e}")),
+    }
+}
+
+/// Copy through a temp file, so a crash never leaves a half-written copy.
+fn copy_atomic(from: &Path, to: &Path) -> std::io::Result<()> {
+    let tmp = to.with_extension(format!("{}.tmp", std::process::id()));
+    std::fs::copy(from, &tmp)?;
+    std::fs::rename(&tmp, to).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 /// The Electron build's config with this build's font defaults (its other settings are kept).
@@ -305,7 +345,13 @@ pub struct Legacy {
 
 impl ConfigStore {
     pub fn new(dir: PathBuf, legacy: Vec<Legacy>) -> Self {
-        Self { dir, legacy, state: Mutex::new(State { cache: None, dirty: false, generation: 0 }), write_lock: Mutex::new(()) }
+        Self {
+            dir,
+            legacy,
+            state: Mutex::new(State { cache: None, dirty: false, generation: 0, read_only: false }),
+            write_lock: Mutex::new(()),
+            notice: Mutex::new(None),
+        }
     }
 
     fn path(&self) -> PathBuf {
@@ -318,24 +364,75 @@ impl ConfigStore {
             return c.clone();
         }
         let path = self.path();
-        let (loaded, imported) = match read_json(&path) {
-            Some(v) => (sanitize_config(&v), false),
-            None if !path.exists() => {
+        let (loaded, write_now) = match read_config(&path) {
+            ReadResult::Ok(v) => {
+                // Kept for the next start, in case this file gets damaged.
+                if let Err(e) = copy_atomic(&path, &self.dir.join(BACKUP_FILE)) {
+                    crate::applog::warn("config", &format!("cannot back up config.json: {e}"));
+                }
+                (sanitize_config(&v), false)
+            }
+            ReadResult::Missing => {
                 match self.legacy.iter().find_map(|l| read_json(&l.dir.join("config.json")).map(|v| (l, v))) {
+                    // Write our own copy now, so the old file is read only once and never written.
                     Some((l, v)) => (if l.electron { import_legacy(&v) } else { sanitize_config(&v) }, true),
                     None => (default_config(), false),
                 }
             }
-            None => (default_config(), false),
+            ReadResult::Bad(why) => {
+                let (config, moved) = self.recover(&path, &why);
+                st.read_only = !moved;
+                (config, moved)
+            }
         };
         st.cache = Some(loaded.clone());
-        if imported {
-            // Write our own copy now, so the old file is read only once and never written.
+        if write_now {
             st.dirty = true;
             drop(st);
-            self.flush("import");
+            self.flush("load");
         }
         loaded
+    }
+
+    /// config.json is damaged: move it aside (never lose it), then load the backup from the last
+    /// start, or start empty. Returns the config and whether the damaged file was moved (if not,
+    /// nothing may be written this session).
+    fn recover(&self, path: &Path, why: &str) -> (Value, bool) {
+        let kept = self.dir.join(format!("config.corrupt-{}.json", crate::applog::file_stamp()));
+        let kept_name = kept.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let moved = std::fs::rename(path, &kept).is_ok();
+        let backup = match read_config(&self.dir.join(BACKUP_FILE)) {
+            ReadResult::Ok(v) => Some(sanitize_config(&v)),
+            _ => None,
+        };
+        crate::applog::error(
+            "config",
+            &format!(
+                "config.json is damaged ({why}); {}; {}",
+                if moved { format!("kept as {kept_name}") } else { "could not move it aside, saving is off".into() },
+                if backup.is_some() { "loaded config.bak.json" } else { "no usable backup, started empty" }
+            ),
+        );
+        let mut msg = format!("s-terminal could not read its settings file, config.json ({why}).\n\n");
+        msg.push_str(&if moved {
+            format!("The damaged file was kept as {kept_name} in {}.\n\n", self.dir.display())
+        } else {
+            "The file could not be moved aside, so nothing will be saved until s-terminal restarts (the file stays as it is).\n\n"
+                .to_string()
+        });
+        msg.push_str(if backup.is_some() {
+            "The copy from the last start (config.bak.json) was loaded instead; changes made since then may be missing."
+        } else {
+            "No backup could be read, so s-terminal started with no projects. A fixed copy of the file can be put back as config.json while s-terminal is closed."
+        });
+        *self.notice.lock() = Some(msg);
+        (backup.unwrap_or_else(default_config), moved)
+    }
+
+    /// The message about a recovered config.json, once (loads the config if needed).
+    pub fn take_notice(&self) -> Option<String> {
+        self.load();
+        self.notice.lock().take()
     }
 
     pub fn settings(&self) -> (ShellKind, bool) {
@@ -387,7 +484,7 @@ impl ConfigStore {
         let _w = self.write_lock.lock();
         let text = {
             let mut st = self.state.lock();
-            if !st.dirty {
+            if !st.dirty || st.read_only {
                 return;
             }
             st.dirty = false;
@@ -511,6 +608,76 @@ mod tests {
         let again = ConfigStore::new(dir, vec![Legacy { dir: legacy, electron: true }]).load();
         assert_eq!(again["projects"][0]["id"], "p1");
         std::fs::remove_dir_all(base).unwrap();
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("nterm-cfg-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn corrupt_files(dir: &Path) -> Vec<PathBuf> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("config.corrupt-"))
+            .collect()
+    }
+
+    const GOOD: &str = r#"{ "version": 3, "projects": [{ "id": "p1", "name": "A", "path": "C:\\a" }] }"#;
+
+    #[test]
+    fn a_good_config_is_backed_up_at_load() {
+        let dir = temp_dir("backup");
+        std::fs::write(dir.join("config.json"), GOOD).unwrap();
+        let c = ConfigStore::new(dir.clone(), vec![]).load();
+        assert_eq!(c["projects"][0]["id"], "p1");
+        assert_eq!(std::fs::read_to_string(dir.join(BACKUP_FILE)).unwrap(), GOOD);
+        assert!(ConfigStore::new(dir.clone(), vec![]).take_notice().is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_config_is_kept_and_the_backup_loaded() {
+        let dir = temp_dir("damaged");
+        let broken = r#"{ "version": 3, "projects": [ { "id": "p9", }"#;
+        std::fs::write(dir.join("config.json"), broken).unwrap();
+        std::fs::write(dir.join(BACKUP_FILE), GOOD).unwrap();
+        let store = ConfigStore::new(dir.clone(), vec![]);
+        let c = store.load();
+        assert_eq!(c["projects"][0]["id"], "p1", "loaded from the backup");
+        // The damaged file is kept as it was.
+        let kept = corrupt_files(&dir);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read_to_string(&kept[0]).unwrap(), broken);
+        // A good config.json is written again right away.
+        let written: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("config.json")).unwrap()).unwrap();
+        assert_eq!(written["projects"][0]["id"], "p1");
+        let notice = store.take_notice().unwrap();
+        assert!(notice.contains("config.bak.json"), "{notice}");
+        assert!(store.take_notice().is_none(), "told once");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_config_without_backup_starts_empty_but_is_kept() {
+        let dir = temp_dir("nobackup");
+        // Valid JSON but not an object counts as damaged too.
+        std::fs::write(dir.join("config.json"), "[1, 2]").unwrap();
+        let store = ConfigStore::new(dir.clone(), vec![]);
+        assert_eq!(store.load(), default_config());
+        let kept = corrupt_files(&dir);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read_to_string(&kept[0]).unwrap(), "[1, 2]");
+        assert!(store.take_notice().unwrap().contains("no projects"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn file_stamp_is_safe_for_file_names() {
+        let s = crate::applog::file_stamp();
+        assert!(s.chars().all(|c| c.is_ascii_digit() || c == '-'), "{s}");
     }
 
     #[test]
