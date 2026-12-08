@@ -1,7 +1,10 @@
 import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import type { Project } from '../../shared/types';
+import type { Project, Snippet } from '../../shared/types';
 import { fuzzyMatch, normalizeQuery } from '../lib/fuzzy';
+import { matchSnippets, snippetPreview, snippetQuery } from '../lib/snippets';
+import type { SnippetSource } from '../lib/snippets';
+import { useConfigStore } from '../store/config-store';
 import type { FuzzyMatch } from '../lib/fuzzy';
 import { basename } from '../lib/fs-watch';
 import { shortcutKey } from '../lib/keys';
@@ -14,6 +17,10 @@ interface Props {
   onActivateTab(id: string): void;
   onSelectProject(id: string): void;
   onOpenFile(projectId: string, path: string): void;
+  /** Paste a snippet into the active terminal. */
+  onPasteSnippet(snippet: Snippet): void;
+  /** Edit the global snippets (null) or a project's. */
+  onEditSnippets(projectId: string | null): void;
 }
 
 /** project id -> its files (relative), kept between openings so the list shows at once. */
@@ -26,9 +33,20 @@ const MAX_FILES = 50;
 type Item =
   | { kind: 'tab'; tab: Tab; project?: Project; match: FuzzyMatch }
   | { kind: 'project'; project: Project; match: FuzzyMatch }
-  | { kind: 'file'; project: Project; rel: string; match: FuzzyMatch; /** where the file name starts in `rel` */ nameAt: number };
+  | { kind: 'file'; project: Project; rel: string; match: FuzzyMatch; /** where the file name starts in `rel` */ nameAt: number }
+  | { kind: 'snippet'; snippet: Snippet; project?: string; match: FuzzyMatch }
+  | { kind: 'edit'; projectId: string | null; label: string };
 
-const SECTION: Record<Item['kind'], string> = { tab: 'Terminals', project: 'Projects', file: 'Files' };
+/** Items ranked by a fuzzy match. */
+type Ranked = Exclude<Item, { kind: 'edit' }>;
+
+const SECTION: Record<Item['kind'], string> = {
+  tab: 'Terminals',
+  project: 'Projects',
+  file: 'Files',
+  snippet: 'Snippets',
+  edit: 'Manage',
+};
 
 /** `text` with the matched characters highlighted; `offset` shifts the match positions. */
 function Highlight({ text, indices, offset = 0 }: { text: string; indices: number[]; offset?: number }) {
@@ -79,13 +97,15 @@ function matchFile(q: string, rel: string): { match: FuzzyMatch; nameAt: number 
 /**
  * Ctrl+P (owner decision 2026-12-06; like VS Code's Quick Open): type to jump to a terminal, a
  * project or a file in any project of the sidebar. Files are matched by name and path only (no
- * content search); git-ignored files are left out.
+ * content search); git-ignored files are left out. Starting with `>` searches snippets instead
+ * (owner decision 2026-12-08): the active terminal's project's own first, then the global ones.
  */
-export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile }: Props) {
+export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile, onPasteSnippet, onEditSnippets }: Props) {
   const tabs = useWorkspace((s) => s.tabs);
   const projects = useWorkspace((s) => s.projects);
   const peacock = useWorkspace((s) => s.peacock);
   const activeTabId = useWorkspace((s) => s.activeTabId);
+  const globalSnippets = useConfigStore((s) => s.config.snippets);
   const [query, setQuery] = useState('');
   const deferred = useDeferredValue(query);
   const [selected, setSelected] = useState(0);
@@ -117,7 +137,26 @@ export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile 
   }, [projects]);
   const loading = projects.filter((p) => !refreshed.has(p.id) && !fileCache.has(p.id)).length;
 
+  // Snippets go into the terminal you are in (not a file or diff tab).
+  const activeTab = tabs.find((t) => t.id === activeTabId);
+  const target = activeTab && activeTab.kind !== 'file' && activeTab.kind !== 'diff' ? activeTab : undefined;
+  const targetProject = target?.projectId ? projects.find((p) => p.id === target.projectId) : undefined;
+  const sq = snippetQuery(deferred);
+
   const items = useMemo((): Item[] => {
+    if (sq !== undefined) {
+      const sources: SnippetSource[] = [];
+      if (targetProject?.snippets) {
+        sources.push({ project: targetProject.name, snippets: targetProject.snippets });
+      }
+      sources.push({ snippets: globalSnippets });
+      const found: Item[] = matchSnippets(sq, sources).map((m) => ({ kind: 'snippet', ...m }));
+      const edits: Item[] = [{ kind: 'edit', projectId: null, label: 'Edit snippets for all projects…' }];
+      if (targetProject) {
+        edits.push({ kind: 'edit', projectId: targetProject.id, label: `Edit snippets of ${targetProject.name}…` });
+      }
+      return [...found, ...edits];
+    }
     void refreshed; // re-run when a file list arrives
     const q = normalizeQuery(deferred);
     const byId = new Map(projects.map((p) => [p.id, p]));
@@ -125,7 +164,7 @@ export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile 
     const terminals = [...projects.map((p) => p.id), null]
       .flatMap((id) => tabsOf(tabs, id))
       .filter((t) => t.kind !== 'file' && t.kind !== 'diff');
-    const tabItems: Item[] = [];
+    const tabItems: Ranked[] = [];
     for (const tab of terminals) {
       const project = tab.projectId ? byId.get(tab.projectId) : undefined;
       const match = fuzzyMatch(q, tab.title) ?? (project ? fuzzyMatch(q, project.name) : undefined);
@@ -135,7 +174,7 @@ export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile 
         tabItems.push({ kind: 'tab', tab, project, match: inTitle ? match : { score: match.score - 5, indices: [] } });
       }
     }
-    const projectItems: Item[] = [];
+    const projectItems: Ranked[] = [];
     for (const project of projects) {
       const match = fuzzyMatch(q, project.name);
       if (match) {
@@ -146,7 +185,7 @@ export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile 
       // Nothing typed: every terminal, then every project.
       return [...tabItems, ...projectItems];
     }
-    const fileItems: Item[] = [];
+    const fileItems: Ranked[] = [];
     for (const project of projects) {
       for (const rel of fileCache.get(project.id)?.files ?? []) {
         const m = matchFile(q, rel);
@@ -156,7 +195,7 @@ export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile 
       }
     }
     return [...best(tabItems, MAX_TERMINALS), ...best(projectItems, MAX_PROJECTS), ...best(fileItems, MAX_FILES)];
-  }, [deferred, tabs, projects, refreshed]);
+  }, [deferred, sq, tabs, projects, refreshed, targetProject, globalSnippets]);
 
   const current = Math.min(selected, Math.max(0, items.length - 1));
 
@@ -168,12 +207,20 @@ export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile 
     if (!item) {
       return;
     }
+    if (item.kind === 'snippet' && !target) {
+      // Nowhere to paste: the footer says why.
+      return;
+    }
     onClose();
-    if (item.kind === 'tab') {
+    if (item.kind === 'snippet') {
+      onPasteSnippet(item.snippet);
+    } else if (item.kind === 'edit') {
+      onEditSnippets(item.projectId);
+    } else if (item.kind === 'tab') {
       onActivateTab(item.tab.id);
     } else if (item.kind === 'project') {
       onSelectProject(item.project.id);
-    } else {
+    } else if (item.kind === 'file') {
       onOpenFile(item.project.id, `${item.project.path.replace(/[\\/]+$/, '')}\\${item.rel}`);
     }
   };
@@ -213,7 +260,7 @@ export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile 
           className="quick-open-input"
           autoFocus
           spellCheck={false}
-          placeholder="Go to a terminal, project or file…"
+          placeholder="Go to a terminal, project or file… (type > for snippets)"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -260,6 +307,28 @@ export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile 
                   <span className="quick-open-detail">{item.project.path}</span>
                 </div>
               );
+            } else if (item.kind === 'snippet') {
+              row = (
+                <div {...common} key={`s:${item.snippet.id}`} title={item.snippet.text}>
+                  <span className="quick-open-icon" title={item.snippet.run ? 'Pastes and presses Enter' : 'Pastes (not run)'}>
+                    {item.snippet.run ? '⏎' : '›'}
+                  </span>
+                  <span className="quick-open-label">
+                    <Highlight text={item.snippet.name} indices={item.match.indices} />
+                  </span>
+                  <span className="quick-open-detail">
+                    {snippetPreview(item.snippet.text, 60)}
+                    {item.project ? ` · ${item.project}` : ''}
+                  </span>
+                </div>
+              );
+            } else if (item.kind === 'edit') {
+              row = (
+                <div {...common} key={`e:${item.projectId ?? ''}`}>
+                  <span className="quick-open-icon">✎</span>
+                  <span className="quick-open-label">{item.label}</span>
+                </div>
+              );
             } else {
               const name = item.rel.slice(item.nameAt);
               const dir = item.rel.slice(0, Math.max(0, item.nameAt - 1));
@@ -288,9 +357,20 @@ export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile 
           {items.length === 0 && (
             <div className="quick-open-empty">{loading > 0 ? 'Loading files…' : 'No matching terminal, project or file.'}</div>
           )}
+          {sq !== undefined && !items.some((i) => i.kind === 'snippet') && (
+            <div className="quick-open-empty">
+              {globalSnippets.length > 0 || targetProject?.snippets ? 'No matching snippet.' : 'No snippets yet.'}
+            </div>
+          )}
         </div>
         <div className="quick-open-footer">
-          {typed ? (
+          {sq !== undefined ? (
+            target ? (
+              `Pasted into “${target.title}”, not run; snippets marked ⏎ also press Enter.`
+            ) : (
+              'Switch to a terminal first: snippets are pasted into the terminal you are in.'
+            )
+          ) : typed ? (
             truncated.length > 0 ? (
               `Only the first 20,000 files of ${truncated.join(', ')} are searched.`
             ) : loading > 0 ? (

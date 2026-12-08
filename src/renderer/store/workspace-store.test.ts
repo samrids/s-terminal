@@ -81,6 +81,17 @@ describe('workspace store', () => {
 
   const order = (): string[] => tabsOf(useWorkspace.getState().tabs, 'p1').map((t) => t.id);
 
+  it('setProjectSnippets saves cleaned snippets and drops an empty list', () => {
+    const ws = useWorkspace.getState();
+    ws.setProjectSnippets('p1', [
+      { id: 's1', name: '', text: 'npm run dev', run: true },
+      { id: 's2', name: 'empty', text: '  ' },
+    ]);
+    expect(useWorkspace.getState().projects[0].snippets).toEqual([{ id: 's1', name: 'npm run dev', text: 'npm run dev', run: true }]);
+    ws.setProjectSnippets('p1', []);
+    expect('snippets' in useWorkspace.getState().projects[0]).toBe(false);
+  });
+
   it('tabsOf keeps one group in order', () => {
     expect(order()).toEqual(['a', 'b', 'c']);
     expect(tabsOf(useWorkspace.getState().tabs, null).map((t) => t.id)).toEqual(['u']);

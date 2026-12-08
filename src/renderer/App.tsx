@@ -18,6 +18,7 @@ import { FileView } from './components/FileView';
 import { ImageView } from './components/ImageView';
 import { QuickOpen } from './components/QuickOpen';
 import { SettingsDialog } from './components/SettingsDialog';
+import { SnippetsDialog } from './components/SnippetsDialog';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { Sidebar } from './components/Sidebar';
 import { TabBar } from './components/TabBar';
@@ -61,6 +62,10 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  /** Snippets being edited: the global ones (null) or a project's. */
+  const [snippetsFor, setSnippetsFor] = useState<{ projectId: string | null } | undefined>();
+  /** The last snippet pasted from Quick Open (a new object each time) and its terminal. */
+  const [paste, setPaste] = useState<{ tabId: string; text: string; run: boolean } | undefined>();
   /** Why the show/hide shortcut could not be registered (shown in Settings). */
   const [hotkeyError, setHotkeyError] = useState<string | undefined>();
   const closePicker = useCallback(() => setPicker(undefined), []);
@@ -446,6 +451,7 @@ export function App() {
           onColorMenu={(kind, id, x, y) => setPicker({ kind, id, x, y })}
           onToggleFiles={ws.toggleFiles}
           onToggleGit={ws.toggleGit}
+          onEditSnippets={(projectId) => setSnippetsFor({ projectId })}
           onOpenDiff={(projectId, root, rel, staged) => {
             ws.openDiff(projectId, root, rel, staged);
             refocus();
@@ -495,6 +501,7 @@ export function App() {
           />
           <AppMenu
             onSettings={() => setSettingsOpen(true)}
+            onSnippets={() => setSnippetsFor({ projectId: null })}
             onShortcuts={() => setShortcutsOpen(true)}
             onAbout={() => setAboutOpen(true)}
             onClosed={refocus}
@@ -556,6 +563,7 @@ export function App() {
                   keepId={tab.projectId ? tab.id : undefined}
                   visible={tab.id === ws.activeTabId}
                   focusToken={focusToken}
+                  paste={paste?.tabId === tab.id ? paste : undefined}
                   onStatus={(s) => setStatuses((prev) => ({ ...prev, [tab.id]: s }))}
                   onProgress={(p) =>
                     setProgress((prev) => {
@@ -707,8 +715,43 @@ export function App() {
           onOpenFile={(projectId, path) => {
             ws.openFile(projectId, path);
           }}
+          onPasteSnippet={(snippet) => {
+            const tabId = useWorkspace.getState().activeTabId;
+            if (tabId) {
+              setPaste({ tabId, text: snippet.text, run: snippet.run === true });
+            }
+          }}
+          onEditSnippets={(projectId) => setSnippetsFor({ projectId })}
         />
       )}
+      {snippetsFor &&
+        (() => {
+          const project = snippetsFor.projectId ? ws.projects.find((p) => p.id === snippetsFor.projectId) : undefined;
+          const close = (): void => {
+            setSnippetsFor(undefined);
+            refocus();
+          };
+          if (snippetsFor.projectId && !project) {
+            return null;
+          }
+          return project ? (
+            <SnippetsDialog
+              title={`Snippets: ${project.name}`}
+              scope={`Only in the terminals of ${project.name}, listed before the snippets for all projects.`}
+              snippets={project.snippets ?? []}
+              onSave={(list) => ws.setProjectSnippets(project.id, list)}
+              onClose={close}
+            />
+          ) : (
+            <SnippetsDialog
+              title="Snippets"
+              scope="In every terminal (a project can add its own: right-click it → Snippets…)."
+              snippets={useConfigStore.getState().config.snippets}
+              onSave={(list) => useConfigStore.getState().setSnippets(list)}
+              onClose={close}
+            />
+          );
+        })()}
       {settingsOpen && (
         <SettingsDialog
           settings={settings}

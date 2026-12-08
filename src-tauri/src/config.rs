@@ -10,7 +10,12 @@ use serde_json::{json, Map, Value};
 
 use crate::shell::ShellKind;
 
-pub const CONFIG_VERSION: i64 = 2;
+/// v2 (2026-12-04): project groups. v3 (2026-12-08): snippets (older files load with none).
+pub const CONFIG_VERSION: i64 = 3;
+/// Snippet limits (same as SNIPPET_LIMITS in src/shared/types.ts).
+const SNIPPET_MAX_COUNT: usize = 200;
+const SNIPPET_MAX_NAME: usize = 100;
+const SNIPPET_MAX_TEXT: usize = 4000;
 const SIDEBAR_MIN_WIDTH: f64 = 160.0;
 const SIDEBAR_MAX_WIDTH: f64 = 640.0;
 const SAVE_DEBOUNCE: Duration = Duration::from_millis(300);
@@ -47,7 +52,7 @@ fn default_settings() -> Value {
 }
 
 fn default_config() -> Value {
-    json!({ "version": CONFIG_VERSION, "groups": [], "projects": [], "tabs": [], "settings": default_settings() })
+    json!({ "version": CONFIG_VERSION, "groups": [], "projects": [], "tabs": [], "snippets": [], "settings": default_settings() })
 }
 
 fn non_empty_str(v: Option<&Value>) -> Option<&str> {
@@ -120,6 +125,39 @@ pub fn sanitize_settings(raw: Option<&Value>) -> Value {
     })
 }
 
+/// Snippets: text the user pastes into a terminal from Quick Open. Entries without an id or text
+/// are dropped, duplicate ids keep the first, and a missing name becomes the text's first line.
+fn sanitize_snippets(raw: Option<&Value>) -> Vec<Value> {
+    let mut seen = HashSet::new();
+    raw.and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|s| {
+                    let r = s.as_object()?;
+                    let sid = id(r.get("id"))?;
+                    let text = truncate(non_empty_str(r.get("text"))?, SNIPPET_MAX_TEXT);
+                    if text.trim().is_empty() || !seen.insert(sid.to_string()) {
+                        return None;
+                    }
+                    let name = non_empty_str(r.get("name"))
+                        .map(str::trim)
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or_else(|| text.trim().lines().next().unwrap_or_default().trim());
+                    let mut out = Map::new();
+                    out.insert("id".into(), json!(sid));
+                    out.insert("name".into(), json!(truncate(name, SNIPPET_MAX_NAME)));
+                    out.insert("text".into(), json!(text));
+                    if r.get("run") == Some(&Value::Bool(true)) {
+                        out.insert("run".into(), json!(true));
+                    }
+                    Some(Value::Object(out))
+                })
+                .take(SNIPPET_MAX_COUNT)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn sanitize_group(raw: &Value, index: usize) -> Option<Value> {
     let r = raw.as_object()?;
     let gid = id(r.get("id"))?;
@@ -154,6 +192,10 @@ fn sanitize_project(raw: &Value, index: usize, group_ids: &HashSet<String>) -> O
     }
     if let Some(g) = id(r.get("groupId")).filter(|g| group_ids.contains(*g)) {
         p.insert("groupId".into(), json!(g));
+    }
+    let snippets = sanitize_snippets(r.get("snippets"));
+    if !snippets.is_empty() {
+        p.insert("snippets".into(), json!(snippets));
     }
     Some(Value::Object(p))
 }
@@ -201,6 +243,7 @@ fn ids(list: &[Value]) -> HashSet<String> {
 
 /// Validates/migrates whatever is on disk (or comes over IPC) into the current schema.
 /// v1 -> v2: project groups were added; a v1 file sanitizes to "no groups".
+/// v2 -> v3: snippets were added; a v2 file sanitizes to "no snippets".
 pub fn sanitize_config(raw: &Value) -> Value {
     let Some(r) = raw.as_object() else { return default_config() };
     let arr = |k: &str| r.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
@@ -216,6 +259,7 @@ pub fn sanitize_config(raw: &Value) -> Value {
         "groups": groups,
         "projects": projects,
         "tabs": tabs,
+        "snippets": sanitize_snippets(r.get("snippets")),
         "settings": sanitize_settings(r.get("settings")),
     });
     if let Some(active) = id(r.get("activeTabId")).filter(|a| tab_ids.contains(*a)) {
@@ -385,7 +429,8 @@ mod tests {
             "settings": { "sidebarWidth": 9999, "renderer": "nope", "fontSize": 16, "lineHeight": 7, "fontFamily": "  ", "terminalTheme": "neon" }
         });
         let c = sanitize_config(&raw);
-        assert_eq!(c["version"], 2);
+        assert_eq!(c["version"], 3);
+        assert_eq!(c["snippets"], json!([]));
         assert_eq!(c["projects"].as_array().unwrap().len(), 1);
         assert!(c["projects"][0].get("groupId").is_none());
         assert_eq!(c["tabs"].as_array().unwrap().len(), 3);
@@ -403,6 +448,34 @@ mod tests {
         assert_eq!(c["settings"]["fontSize"], 16);
         assert_eq!(c["settings"]["lineHeight"], 2.0);
         assert_eq!(c["settings"]["fontFamily"], FONT_FAMILY);
+    }
+
+    #[test]
+    fn snippets_are_validated() {
+        let long = "x".repeat(SNIPPET_MAX_TEXT + 10);
+        let raw = json!({
+            "projects": [{ "id": "p1", "path": "C:\\a", "snippets": [{ "id": "s1", "name": "Tests", "text": "npm test", "run": true }] }],
+            "snippets": [
+                { "id": "g1", "name": "  ", "text": "\n  run the tests\nthen fix them" },
+                { "id": "g1", "name": "dup", "text": "x" },
+                { "id": "bad id!", "name": "n", "text": "x" },
+                { "id": "g2", "name": "empty", "text": "   " },
+                { "id": "g3", "name": "long", "text": long, "run": "yes" },
+                "not an object"
+            ]
+        });
+        let c = sanitize_config(&raw);
+        assert_eq!(c["projects"][0]["snippets"], json!([{ "id": "s1", "name": "Tests", "text": "npm test", "run": true }]));
+        let s = c["snippets"].as_array().unwrap();
+        assert_eq!(s.len(), 2);
+        assert_eq!(s[0]["name"], "run the tests", "a missing name becomes the first line");
+        assert_eq!(s[1]["text"].as_str().unwrap().chars().count(), SNIPPET_MAX_TEXT);
+        assert!(s[1].get("run").is_none());
+        // No snippets: the key is left out of the project.
+        let bare = sanitize_config(&json!({ "projects": [{ "id": "p1", "path": "C:\\a", "snippets": [] }] }));
+        assert!(bare["projects"][0].get("snippets").is_none());
+        let many: Vec<Value> = (0..SNIPPET_MAX_COUNT + 5).map(|i| json!({ "id": format!("s{i}"), "text": "x" })).collect();
+        assert_eq!(sanitize_config(&json!({ "snippets": many }))["snippets"].as_array().unwrap().len(), SNIPPET_MAX_COUNT);
     }
 
     #[test]

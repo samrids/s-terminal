@@ -3,6 +3,8 @@ import { KEYS } from '../lib/shortcuts';
 
 interface Props {
   onSettings(): void;
+  /** Snippets for all projects (Quick Open, `>`). */
+  onSnippets(): void;
   onShortcuts(): void;
   onAbout(): void;
   /** The menu was dismissed without picking anything (Escape): give focus back to the terminal. */
@@ -18,7 +20,7 @@ function HamburgerIcon() {
 }
 
 /** The ☰ button at the top right and its dropdown. */
-export function AppMenu({ onSettings, onShortcuts, onAbout, onClosed }: Props) {
+export function AppMenu({ onSettings, onSnippets, onShortcuts, onAbout, onClosed }: Props) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -71,6 +73,14 @@ export function AppMenu({ onSettings, onShortcuts, onAbout, onClosed }: Props) {
           <button role="menuitem" className="context-menu-item" onClick={pick(onSettings)}>
             <span>Settings…</span>
             <span className="context-menu-hint">{KEYS.settings}</span>
+          </button>
+          <button
+            role="menuitem"
+            className="context-menu-item"
+            title="Text to paste into a terminal: Ctrl+P, then >"
+            onClick={pick(onSnippets)}
+          >
+            <span>Snippets…</span>
           </button>
           <button role="menuitem" className="context-menu-item" onClick={pick(onShortcuts)}>
             <span>Keyboard shortcuts</span>

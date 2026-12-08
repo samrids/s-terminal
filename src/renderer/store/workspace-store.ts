@@ -2,7 +2,8 @@ import { create } from 'zustand';
 import { basename, dirname } from '../lib/fs-watch';
 import { forgetOutput } from '../lib/terminal-output';
 import { isClaudeSessionId } from '../../shared/types';
-import type { AppConfig, Project, ProjectGroup, ShellKind, TabState } from '../../shared/types';
+import type { AppConfig, Project, ProjectGroup, ShellKind, Snippet, TabState } from '../../shared/types';
+import { cleanSnippets } from '../lib/snippets';
 
 /** Runtime tab state on top of what is persisted. */
 export interface Tab extends TabState {
@@ -121,6 +122,8 @@ interface WorkspaceState {
   /** undefined = no color (a tab then shows its project's color). */
   setProjectColor(id: string, color: string | undefined): void;
   setTabColor(id: string, color: string | undefined): void;
+  /** A project's own snippets (an empty list removes them). */
+  setProjectSnippets(id: string, snippets: Snippet[]): void;
 }
 
 /** A color set in s-terminal wins over the project's Peacock color. */
@@ -761,5 +764,21 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   setTabColor(id, color) {
     set({ tabs: patch(get().tabs, id, (t) => withColor(t, color)) });
+  },
+
+  setProjectSnippets(id, snippets) {
+    const clean = cleanSnippets(snippets);
+    set({
+      projects: get().projects.map((p) => {
+        if (p.id !== id) {
+          return p;
+        }
+        const next: Project = { ...p, snippets: clean };
+        if (clean.length === 0) {
+          delete next.snippets;
+        }
+        return next;
+      }),
+    });
   },
 }));

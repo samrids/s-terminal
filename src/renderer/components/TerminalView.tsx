@@ -55,7 +55,12 @@ interface Props extends Callbacks {
   visible: boolean;
   /** Bump to move keyboard focus into this terminal (when visible). */
   focusToken?: number;
+  /** A snippet to paste (a new object each time); `run` presses Enter after it. */
+  paste?: { text: string; run: boolean };
 }
+
+/** Enter waits a moment after a paste, so Claude Code takes it as a keypress, not part of the paste. */
+const RUN_AFTER_PASTE_MS = 80;
 
 function killQuietly(id: string): void {
   // The session may already have exited on its own.
@@ -67,7 +72,7 @@ function killQuietly(id: string): void {
  * the tab is not active; refit + focus when it becomes visible again. Unmount = dispose + kill.
  */
 export function TerminalView(props: Props) {
-  const { settings, cwd, shell, fallbackCwd, startupCommand, keepId, visible, focusToken } = props;
+  const { settings, cwd, shell, fallbackCwd, startupCommand, keepId, visible, focusToken, paste } = props;
   const { onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<XtermHandle | undefined>(undefined);
@@ -344,6 +349,22 @@ export function TerminalView(props: Props) {
       handleRef.current?.term.focus();
     }
   }, [visible, focusToken]);
+
+  // Snippets (Quick Open, `>`): pasted like Ctrl+Shift+V, so bracketed paste applies (Claude Code
+  // takes several lines as one paste instead of sending the first one).
+  useEffect(() => {
+    const term = handleRef.current?.term;
+    if (!paste || !term) {
+      return;
+    }
+    term.paste(paste.text);
+    term.focus();
+    if (!paste.run) {
+      return;
+    }
+    const t = setTimeout(() => term.input('\r'), RUN_AFTER_PASTE_MS);
+    return () => clearTimeout(t);
+  }, [paste]);
 
   const closeFind = useCallback(() => {
     setFind(undefined);

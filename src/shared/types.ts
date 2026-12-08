@@ -19,8 +19,24 @@ export interface Project {
   gitOpen?: boolean;
   /** Sidebar group the project is in; missing = not in a group. */
   groupId?: string;
+  /** Snippets offered only in this project's terminals (Ctrl+P, then `>`). */
+  snippets?: Snippet[];
   order: number;
 }
+
+/**
+ * Text to paste into a terminal from Quick Open (Ctrl+P, then `>`; owner decision 2026-12-08).
+ * Pasted, not run, unless `run` is set (then Enter follows). Limits: see SNIPPET_LIMITS.
+ */
+export interface Snippet {
+  id: string;
+  name: string;
+  text: string;
+  run?: boolean;
+}
+
+/** Same limits as src-tauri/src/config.rs (sanitize_snippets). */
+export const SNIPPET_LIMITS = { count: 200, name: 100, text: 4000 } as const;
 
 /** A named, colored group of projects in the sidebar (only a sidebar folder: nothing on disk). */
 export interface ProjectGroup {
@@ -94,8 +110,8 @@ export const SIDEBAR_MIN_WIDTH = 160;
 export const SIDEBAR_MAX_WIDTH = 640;
 export const SIDEBAR_DEFAULT_WIDTH = 240;
 
-/** v2 (2026-12-04): added project groups. */
-export const CONFIG_VERSION = 2;
+/** v2 (2026-12-04): added project groups. v3 (2026-12-08): added snippets. */
+export const CONFIG_VERSION = 3;
 
 export interface AppConfig {
   version: typeof CONFIG_VERSION;
@@ -103,6 +119,8 @@ export interface AppConfig {
   projects: Project[];
   /** Terminals of projects (always) and pinned ungrouped tabs (Phase 3). */
   tabs: TabState[];
+  /** Snippets offered in every terminal (a project's own come first). */
+  snippets: Snippet[];
   /** Tab that was active when the app was closed. */
   activeTabId?: string;
   settings: AppSettings;
@@ -163,6 +181,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   groups: [],
   projects: [],
   tabs: [],
+  snippets: [],
   settings: DEFAULT_SETTINGS,
 };
 

@@ -2487,3 +2487,91 @@ body,
 .settings-hint.settings-error {
   color: #f48771;
 }
+
+/* ---- Snippets (☰ → Snippets…, project menu → Snippets…) ---- */
+.snippets-dialog {
+  width: 620px;
+}
+
+.settings-actions button + button {
+  margin-left: 8px;
+}
+
+.snippets-scope {
+  margin: -4px 0 10px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.snippets-scope kbd,
+.quick-open-input-hint kbd {
+  padding: 0 4px;
+  font: inherit;
+  background: #2d2d2d;
+  border: 1px solid #3c3c3c;
+  border-radius: 3px;
+}
+
+.snippets-list {
+  max-height: calc(100vh - 260px);
+  overflow-y: auto;
+  padding-bottom: 8px;
+}
+
+.snippet-card {
+  padding: 8px 0;
+  border-top: 1px solid #333333;
+}
+
+.snippet-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.snippet-head input[type='text'],
+.snippet-card textarea {
+  background: #3c3c3c;
+  color: var(--fg);
+  border: 1px solid #4a4a4a;
+  border-radius: 3px;
+  padding: 3px 6px;
+}
+
+.snippet-head input[type='text'] {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+}
+
+.snippet-card textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  font-family: 'Cascadia Mono', Consolas, 'Leelawadee UI', monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.snippet-head input:focus,
+.snippet-card textarea:focus {
+  outline: 1px solid #0078d4;
+  border-color: #0078d4;
+}
+
+.snippet-run {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.snippets-empty {
+  padding: 12px 0;
+  color: var(--muted);
+}
