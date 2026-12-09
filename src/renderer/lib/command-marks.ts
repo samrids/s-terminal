@@ -24,6 +24,8 @@ export interface TermCommand {
   exitCode?: number;
   /** The command line (633;E, else read from the screen). */
   command?: string;
+  /** When it started running (C; Date.now()). Undefined for shells that send no C (cmd). */
+  startedAt?: number;
   decoration?: IDecoration;
 }
 
@@ -75,6 +77,8 @@ function readLines(term: Terminal, from: number, to: number, firstX = 0): string
 export function registerCommandMarks(
   term: Terminal,
   onMenu: (cmd: TermCommand, x: number, y: number) => void,
+  /** A command that was seen starting (C) has finished (D). */
+  onFinished?: (cmd: TermCommand, durationMs: number) => void,
 ): CommandMarks {
   const commands: TermCommand[] = [];
   let current: TermCommand | undefined;
@@ -187,6 +191,7 @@ export function registerCommandMarks(
       case 'C':
         if (current) {
           current.exec = term.registerMarker(0);
+          current.startedAt = Date.now();
           current.command ??= readCommand(current, lineOf(current.exec));
           if (current.command) {
             decorate(current);
@@ -196,7 +201,11 @@ export function registerCommandMarks(
       case 'D':
         if (current && !current.end) {
           const code = mark.args[0] !== undefined && mark.args[0] !== '' ? Number(mark.args[0]) : undefined;
-          finish(current, code !== undefined && Number.isFinite(code) ? code : undefined);
+          const cmd = current;
+          finish(cmd, code !== undefined && Number.isFinite(code) ? code : undefined);
+          if (cmd.startedAt !== undefined && cmd.command) {
+            onFinished?.(cmd, Date.now() - cmd.startedAt);
+          }
         }
         return true;
       default:

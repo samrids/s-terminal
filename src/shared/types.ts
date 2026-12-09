@@ -91,6 +91,8 @@ export interface AppSettings {
   sidebarWidth: number;
   /** Windows notifications when Claude needs you or finishes, in a terminal you aren't looking at. */
   notifications: boolean;
+  /** Windows notifications when a command of 15 s or more finishes in a terminal you aren't looking at. */
+  notifyCommands: boolean;
   /** System-wide shortcut that shows/hides the window; one of GLOBAL_HOTKEYS ("" = off). */
   globalHotkey: string;
   /** Project terminals show their last output again after a restart (stored in %APPDATA%). */
@@ -171,6 +173,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   useConptyDll: true,
   sidebarWidth: 240,
   notifications: true,
+  notifyCommands: true,
   globalHotkey: 'Ctrl+Alt+T',
   restoreOutput: true,
   resumeClaude: true,

@@ -45,6 +45,7 @@ fn default_settings() -> Value {
         "useConptyDll": true,
         "sidebarWidth": 240,
         "notifications": true,
+        "notifyCommands": true,
         "globalHotkey": crate::hotkey::DEFAULT,
         "restoreOutput": true,
         "resumeClaude": true,
@@ -112,6 +113,7 @@ pub fn sanitize_settings(raw: Option<&Value>) -> Value {
         ),
         "useConptyDll": pick("useConptyDll", s.get("useConptyDll").is_some_and(Value::is_boolean)),
         "notifications": pick("notifications", s.get("notifications").is_some_and(Value::is_boolean)),
+        "notifyCommands": pick("notifyCommands", s.get("notifyCommands").is_some_and(Value::is_boolean)),
         "restoreOutput": pick("restoreOutput", s.get("restoreOutput").is_some_and(Value::is_boolean)),
         "resumeClaude": pick("resumeClaude", s.get("resumeClaude").is_some_and(Value::is_boolean)),
         "globalHotkey": pick(

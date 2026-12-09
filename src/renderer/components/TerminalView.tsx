@@ -39,6 +39,8 @@ interface Callbacks {
   onOpenFile?: (target: FileLinkTarget) => void;
   /** OSC 9;4 progress from the running program (undefined = none). */
   onProgress?: (p: TermProgress | undefined) => void;
+  /** A command finished (shells that report its start: PowerShell, OSC 133 shells). */
+  onCommandFinished?: (command: string, exitCode: number | undefined, durationMs: number) => void;
 }
 
 interface Props extends Callbacks {
@@ -73,7 +75,7 @@ function killQuietly(id: string): void {
  */
 export function TerminalView(props: Props) {
   const { settings, cwd, shell, fallbackCwd, startupCommand, keepId, visible, focusToken, paste } = props;
-  const { onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress } = props;
+  const { onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress, onCommandFinished } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<XtermHandle | undefined>(undefined);
   const fitRef = useRef<(() => void) | undefined>(undefined);
@@ -89,8 +91,8 @@ export function TerminalView(props: Props) {
   const [cmdMenu, setCmdMenu] = useState<{ x: number; y: number; items: MenuItem[] } | undefined>(undefined);
 
   useEffect(() => {
-    callbacksRef.current = { onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress };
-  }, [onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress]);
+    callbacksRef.current = { onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress, onCommandFinished };
+  }, [onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress, onCommandFinished]);
 
   // Created once on mount; settings changes are applied live below.
   useEffect(() => {
@@ -169,20 +171,28 @@ export function TerminalView(props: Props) {
       (target) => callbacksRef.current.onOpenFile?.(target),
     );
     registerProgress(term, (p) => callbacksRef.current.onProgress?.(p));
-    const marks = registerCommandMarks(term, (cmd, x, y) => {
-      const copy = (text: string): void => void window.nterm.clipboard.writeText(text);
-      const items: MenuItem[] = [];
-      if (cmd.command) {
-        const command = cmd.command;
-        items.push({ label: 'Copy command', onSelect: () => copy(command) });
-      }
-      const output = marks.output(cmd);
-      items.push({
-        label: output ? 'Copy output' : 'Copy output (empty)',
-        onSelect: () => copy(output),
-      });
-      setCmdMenu({ x, y, items });
-    });
+    const marks = registerCommandMarks(
+      term,
+      (cmd, x, y) => {
+        const copy = (text: string): void => void window.nterm.clipboard.writeText(text);
+        const items: MenuItem[] = [];
+        if (cmd.command) {
+          const command = cmd.command;
+          items.push({ label: 'Copy command', onSelect: () => copy(command) });
+        }
+        const output = marks.output(cmd);
+        items.push({
+          label: output ? 'Copy output' : 'Copy output (empty)',
+          onSelect: () => copy(output),
+        });
+        setCmdMenu({ x, y, items });
+      },
+      (cmd, durationMs) => {
+        if (cmd.command) {
+          callbacksRef.current.onCommandFinished?.(cmd.command, cmd.exitCode, durationMs);
+        }
+      },
+    );
     registerCwdTracking(term, (path) => {
       cwdNow = path;
       callbacksRef.current.onCwd?.(path);

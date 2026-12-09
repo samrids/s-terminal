@@ -276,6 +276,19 @@ export function SettingsDialog({ settings, hotkeyError, onChange, onClose }: Pro
             Project terminals keep their last 1000 lines in %APPDATA%\s-terminal\scrollback (plain text, so anything
             shown on screen, e.g. a token, is stored there too). Turning this off deletes it.
           </div>
+          <label className="settings-row settings-check">
+            <input
+              type="checkbox"
+              checked={settings.notifyCommands}
+              onChange={(e) => onChange({ notifyCommands: e.target.checked })}
+            />
+            <span>Notify me when a long command finishes</span>
+          </label>
+          <div className="settings-hint">
+            A Windows notification when a command that ran 15 seconds or more (a build, the tests…) finishes in a
+            terminal you aren't looking at, with ✓ or ✗ and how long it took. PowerShell and shells with their own
+            integration (e.g. WSL); not cmd, and not <code>claude</code> itself (see below).
+          </div>
         </section>
 
         <section className="settings-section">

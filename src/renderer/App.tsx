@@ -26,6 +26,7 @@ import { TerminalView } from './components/TerminalView';
 import type { TerminalStatus } from './components/TerminalView';
 import type { TermProgress } from './lib/osc-progress';
 import { imageMimeType } from './lib/image-files';
+import { notifyCommand } from './lib/command-notify';
 import { shortcutKey } from './lib/keys';
 import { refreshPeacock } from './lib/peacock';
 import { startClaudeEdits, useClaudeEdits } from './store/claude-edits-store';
@@ -564,6 +565,7 @@ export function App() {
                   visible={tab.id === ws.activeTabId}
                   focusToken={focusToken}
                   paste={paste?.tabId === tab.id ? paste : undefined}
+                  onCommandFinished={(command, exitCode, durationMs) => notifyCommand(tab.id, command, exitCode, durationMs)}
                   onStatus={(s) => setStatuses((prev) => ({ ...prev, [tab.id]: s }))}
                   onProgress={(p) =>
                     setProgress((prev) => {
