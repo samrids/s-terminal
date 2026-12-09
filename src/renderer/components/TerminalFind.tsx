@@ -4,6 +4,7 @@ import type { Terminal } from '@xterm/xterm';
 import type { ISearchOptions, SearchAddon } from '@xterm/addon-search';
 import { searchDecorations } from '../lib/terminal-themes';
 import { shortcutKey } from '../lib/keys';
+import { fromDisplay, toDisplay } from '../lib/thai-display';
 
 interface Props {
   term: Terminal;
@@ -49,7 +50,7 @@ export function TerminalFind({ term, search, focusToken, onClose }: Props) {
 
   // Like VS Code, a single-line selection in the terminal becomes the query.
   useEffect(() => {
-    const selection = term.hasSelection() ? term.getSelection() : '';
+    const selection = term.hasSelection() ? fromDisplay(term.getSelection()) : '';
     let raf = requestAnimationFrame(() => {
       if (selection !== '' && !selection.includes('\n')) {
         setQuery(selection);
@@ -70,10 +71,12 @@ export function TerminalFind({ term, search, focusToken, onClose }: Props) {
         return;
       }
       const options: ISearchOptions = { caseSensitive, wholeWord, regex, incremental, decorations: searchDecorations(term.options.theme?.background) };
+      // The buffer holds ำ as written by toDisplay, so the query is written the same way.
+      const q = regex ? query : toDisplay(query);
       if (previous) {
-        search.findPrevious(query, options);
+        search.findPrevious(q, options);
       } else {
-        search.findNext(query, options);
+        search.findNext(q, options);
       }
     },
     [search, term, query, invalid, caseSensitive, wholeWord, regex],

@@ -108,3 +108,23 @@ On 2026-12-07 the default list became `'Cascadia Mono', Consolas, 'Leelawadee UI
 over Remote Desktop, Cascadia Mono was missing, so the cells came from the next font, the proportional Leelawadee UI:
 each cell was as wide as a `W` and the text looked spaced out. With Consolas second, such machines get a monospace
 font; where Cascadia Mono is installed nothing changes (Thai is still drawn by Leelawadee UI).
+
+## SARA AM after a tone mark (2026-12-09, deviation from VS Code)
+
+Testers at the owner's company reported `น้ำท่วม` and `น้ำอดน้ำใจ` as hard to read in Claude Code (screenshot from the
+owner). xterm draws every cell on its own, so in `น้ำ` the tone mark (in the consonant's cell) and `ำ` (U+0E33, the
+next cell) are never shaped together: the font cannot lift `้` above `ำ`'s NIKHAHIT, the two collide, and
+`rescaleOverlappingGlyphs` squeezes the wide `ำ` into its one cell (the squeeze noted in Phase 0). Windows Terminal
+shapes the run as a whole, so it looks right there; VS Code uses xterm.js the same way, so it should look like ours did.
+
+Fix (owner approval, 2026-12-09), `src/renderer/lib/thai-display.ts`: PTY output is written to xterm with
+consonant + [tone] + `ำ` replaced by consonant + NIKHAHIT (U+0E4D) + [tone] + SARA AA (U+0E32), the order fonts use when
+they shape `ำ`. The NIKHAHIT joins the consonant's cell, where the font stacks the tone mark on it, and `า` gets the next
+cell at full size. No xterm option and no width table changes: `ำ` is 1 cell and `ํ` (0) + `า` (1) is 1 cell, so Claude
+Code's width calculation and the cursor still match.
+
+- Copy (Ctrl+C / Ctrl+Shift+C / right-click), the find query and its selection, Copy command / Copy output, tab titles
+  (OSC 0/2) and OSC 633 command lines are turned back into `ำ`; find also writes its query the same way (not in regex
+  mode).
+- Not covered: a `ำ` whose consonant came in an earlier output chunk (rare), and Ctrl+click file links whose path has
+  `ำ` (link text is read cell by cell).

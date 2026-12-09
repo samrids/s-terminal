@@ -182,6 +182,7 @@ Font: VS Code uses the editor font by default (`Consolas, 'Courier New', monospa
 - Zero-width combining marks (width 0): `U+0E31` (ั), `U+0E34–U+0E3A` (ิ ี ึ ื ุ ู ฺ), `U+0E47–U+0E4E` (็ ่ ้ ๊ ๋ ์ ํ ๎)
 - `U+0E33` (ำ, sara am): **width 1** (it is not a combining mark, even though it looks like it has a part above the line)
 - Leading vowels `เ แ โ ใ ไ` are ordinary width-1 characters
+- `ำ` after a consonant (and tone mark) is written to xterm as NIKHAHIT + [tone] + SARA AA (`lib/thai-display.ts`, owner approval 2026-12-09): xterm shapes each cell alone, so `้` and `ำ` collided in `น้ำ`. Widths are unchanged (1 cell); anything read back from the buffer goes through `fromDisplay`. See `docs/thai-test-results.md`
 
 ### 4.3 xterm config (in `lib/xterm-setup.ts` only)
 ```ts

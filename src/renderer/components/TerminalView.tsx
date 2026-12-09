@@ -10,6 +10,7 @@ import { DRAG_PATH, formatPathForShell } from '../lib/path-drop';
 import { registerFileLinks } from '../lib/file-links';
 import type { FileLinkTarget } from '../lib/file-links';
 import { registerCommandMarks } from '../lib/command-marks';
+import { fromDisplay, toDisplay } from '../lib/thai-display';
 import { registerProgress } from '../lib/osc-progress';
 import { keepOutput, restoreOutput } from '../lib/terminal-output';
 import type { TermProgress } from '../lib/osc-progress';
@@ -164,7 +165,7 @@ export function TerminalView(props: Props) {
       }
     });
 
-    term.onTitleChange((title) => callbacksRef.current.onTitle?.(title));
+    term.onTitleChange((title) => callbacksRef.current.onTitle?.(fromDisplay(title)));
     registerFileLinks(
       term,
       () => cwdNow,
@@ -224,7 +225,7 @@ export function TerminalView(props: Props) {
         return;
       }
       if (term.hasSelection()) {
-        void window.nterm.clipboard.writeText(term.getSelection());
+        void window.nterm.clipboard.writeText(fromDisplay(term.getSelection()));
         term.clearSelection();
       } else {
         pasteClipboard();
@@ -257,7 +258,7 @@ export function TerminalView(props: Props) {
       }
       if (ev.ctrlKey && !ev.altKey && key === 'c' && (ev.shiftKey || term.hasSelection())) {
         if (term.hasSelection()) {
-          void window.nterm.clipboard.writeText(term.getSelection());
+          void window.nterm.clipboard.writeText(fromDisplay(term.getSelection()));
           term.clearSelection();
         }
         ev.preventDefault();
@@ -330,7 +331,7 @@ export function TerminalView(props: Props) {
           id,
           (data) => {
             useClaudeStatus.getState().output(id);
-            term.write(data, () => ackData(id, data.length));
+            term.write(toDisplay(data), () => ackData(id, data.length));
           },
           (code) => {
             sessionId = undefined;

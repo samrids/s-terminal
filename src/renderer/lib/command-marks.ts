@@ -1,4 +1,5 @@
 import type { IDecoration, IDisposable, IMarker, Terminal } from '@xterm/xterm';
+import { fromDisplay } from './thai-display';
 
 /**
  * Command marks (owner decision 2026-12-05; from VS Code's shell integration decorations).
@@ -61,7 +62,7 @@ function readLines(term: Terminal, from: number, to: number, firstX = 0): string
     if (!line) {
       break;
     }
-    const text = line.translateToString(true, y === from ? firstX : 0);
+    const text = fromDisplay(line.translateToString(true, y === from ? firstX : 0));
     if (line.isWrapped && out.length > 0) {
       out[out.length - 1] += text;
     } else {
@@ -185,7 +186,7 @@ export function registerCommandMarks(
       }
       case 'E':
         if (current) {
-          current.command = unescapeValue(mark.args[0] ?? '').trim() || undefined;
+          current.command = fromDisplay(unescapeValue(mark.args[0] ?? '').trim()) || undefined;
         }
         return true;
       case 'C':

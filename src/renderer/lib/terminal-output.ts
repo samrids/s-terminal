@@ -1,5 +1,6 @@
 import type { IDisposable, Terminal } from '@xterm/xterm';
 import type { SerializeAddon } from '@xterm/addon-serialize';
+import { toDisplay } from './thai-display';
 
 /**
  * Terminal output kept across restarts (owner decision 2026-12-05; like VS Code's persistent
@@ -112,7 +113,7 @@ export async function restoreOutput(tabId: string, term: Terminal): Promise<void
   if (!data || data.trim() === '') {
     return;
   }
-  await new Promise<void>((resolve) => term.write(data, resolve));
+  await new Promise<void>((resolve) => term.write(toDisplay(data), resolve));
   // The cursor may have been anywhere (e.g. inside Claude Code's input box): put the marker line
   // below the last line that has text.
   const buf = term.buffer.active;
