@@ -194,8 +194,38 @@ export function TerminalView(props: Props) {
       }
     });
 
-    // Copy/paste: Ctrl+Shift+C / Ctrl+Shift+V. Ctrl+C copies only when there is a selection;
-    // otherwise it goes to the PTY as ^C (SIGINT).
+    // Paste the clipboard's text (bracketed paste applies). With no text (e.g. only an image),
+    // `fallback` is typed instead, so a program that reads the clipboard itself still gets its key.
+    const pasteClipboard = (fallback?: string): void => {
+      void window.nterm.clipboard.readText().then((text) => {
+        if (text) {
+          term.paste(text);
+        } else if (fallback) {
+          term.input(fallback);
+        }
+      });
+    };
+
+    // Right-click: copy the selection, or paste when nothing is selected (Windows Terminal's and
+    // VS Code's default on Windows). Programs that track the mouse get the click instead.
+    const onContextMenu = (e: MouseEvent): void => {
+      e.preventDefault();
+      if (term.modes.mouseTrackingMode !== 'none') {
+        return;
+      }
+      if (term.hasSelection()) {
+        void window.nterm.clipboard.writeText(term.getSelection());
+        term.clearSelection();
+      } else {
+        pasteClipboard();
+      }
+      term.focus();
+    };
+    container.addEventListener('contextmenu', onContextMenu);
+
+    // Copy/paste: Ctrl+Shift+C / Ctrl+Shift+V, and Ctrl+V like Windows Terminal and VS Code
+    // (PSReadLine 2.4 binds only Shift+Insert to Paste, so a plain ^V did nothing in pwsh). Ctrl+C
+    // copies only when there is a selection; otherwise it goes to the PTY as ^C (SIGINT).
     term.attachCustomKeyEventHandler((ev) => {
       if (ev.type !== 'keydown') {
         return true;
@@ -223,12 +253,9 @@ export function TerminalView(props: Props) {
         ev.preventDefault();
         return false;
       }
-      if (ev.ctrlKey && ev.shiftKey && !ev.altKey && key === 'v') {
-        void window.nterm.clipboard.readText().then((text) => {
-          if (text) {
-            term.paste(text);
-          }
-        });
+      if (ev.ctrlKey && !ev.altKey && key === 'v') {
+        // Ctrl+V with no text in the clipboard still sends ^V (e.g. an app pasting an image).
+        pasteClipboard(ev.shiftKey ? undefined : '\x16');
         ev.preventDefault();
         return false;
       }
@@ -326,6 +353,7 @@ export function TerminalView(props: Props) {
         clearTimeout(startupFallback);
       }
       ro.disconnect();
+      container.removeEventListener('contextmenu', onContextMenu);
       marks.dispose();
       kept?.dispose();
       detach?.();

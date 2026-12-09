@@ -82,7 +82,8 @@ export function shortcutGroups(hotkey: string): ShortcutGroup[] {
       items: [
         { keys: [KEYS.copy], action: 'Copy' },
         { keys: ['Ctrl+C'], action: 'Copy the selection', note: 'With nothing selected it interrupts the program, as usual' },
-        { keys: [KEYS.paste], action: 'Paste' },
+        { keys: ['Ctrl+V', KEYS.paste], action: 'Paste', note: 'Shift+Insert works too (PowerShell)' },
+        { keys: ['Right-click'], action: 'Copy the selection, or paste when nothing is selected' },
         { keys: [KEYS.find], action: 'Find' },
         { keys: [KEYS.prevCommand, KEYS.nextCommand], action: 'Previous / next command', note: 'At a prompt; while a program runs the keys go to it' },
         { keys: ['Ctrl+click'], action: 'Open a file path or link in the output' },

@@ -321,7 +321,7 @@ The main ones; the full list (also shown in the app) is `src/renderer/lib/shortc
 | Ctrl+W | Close tab |
 | Ctrl+Shift+T | Reopen the last closed tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
-| Ctrl+Shift+C / V | Copy / paste |
+| Ctrl+Shift+C / V, Ctrl+V | Copy / paste (right-click: copy the selection, else paste) |
 | Ctrl+Shift+L | Open Claude here |
 | Ctrl+Shift+J | Next terminal where Claude waits for you or finished |
 | Ctrl+B | Toggle sidebar |
@@ -334,7 +334,7 @@ The main ones; the full list (also shown in the app) is `src/renderer/lib/shortc
 | Ctrl+Up / Ctrl+Down | Previous / next command (at a prompt) |
 | Ctrl+Alt+T (system-wide, configurable) | Show / hide s-terminal |
 
-Ctrl+C must be sent to the PTY as SIGINT (it must not copy when there's no selection).
+Ctrl+C must be sent to the PTY as SIGINT (it must not copy when there's no selection). Ctrl+V pastes the clipboard's text like Windows Terminal and VS Code (PSReadLine 2.4 binds only Shift+Insert to Paste, so a raw ^V did nothing in pwsh; found 2026-12-09); with no text in the clipboard it still sends ^V. Right-click copies the selection or pastes, unless the program tracks the mouse.
 
 ---
 
