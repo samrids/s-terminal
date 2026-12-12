@@ -1,5 +1,6 @@
 import type { IDecoration, IDisposable, IMarker, Terminal } from '@xterm/xterm';
 import { fromDisplay } from './thai-display';
+import { pickStickyCommand } from './sticky-command';
 
 /**
  * Command marks (owner decision 2026-12-05; from VS Code's shell integration decorations).
@@ -8,8 +9,10 @@ import { fromDisplay } from './thai-display';
  * (FinalTerm, e.g. a WSL shell with its own integration) is read the same way:
  *   A = prompt starts, B = input starts, E;<command line> (633 only), C = command runs,
  *   D[;exit code] = command finished.
- * Each command gets a dot in the left gutter (running / succeeded / failed; click for a menu),
- * and Ctrl+Up / Ctrl+Down scroll to the previous / next command.
+ * Each command gets a dot in the left gutter (running / succeeded / failed; click for a menu)
+ * and the same color in the overview ruler beside the scrollbar (VS Code), Ctrl+Up / Ctrl+Down
+ * scroll to the previous / next command, and the command whose output fills the top of the view
+ * is shown in a sticky header (VS Code's terminal sticky scroll, see sticky-command.ts).
  */
 
 export interface TermCommand {
@@ -38,6 +41,19 @@ export interface CommandMarks extends IDisposable {
   /** A command is running right now (keys belong to it). */
   isRunning(): boolean;
   output(cmd: TermCommand): string;
+  /** The running command (C seen, no D yet), if any. */
+  runningCommand(): TermCommand | undefined;
+  /** The command to show in the sticky header for the current scroll position. */
+  stickyCommand(): TermCommand | undefined;
+  /** Scrolls to a command and highlights it (a click on the sticky header). */
+  revealCommand(cmd: TermCommand): void;
+}
+
+/** Overview ruler colors, the same as the gutter dots (styles.css `.cmd-mark`). */
+const RULER_COLORS = { running: '#8b8b8b', neutral: '#5a8fd6', ok: '#5a8fd6', failed: '#f14c4c' } as const;
+
+export function markState(cmd: Pick<TermCommand, 'end' | 'exitCode'>): keyof typeof RULER_COLORS {
+  return cmd.end === undefined ? 'running' : cmd.exitCode === undefined ? 'neutral' : cmd.exitCode === 0 ? 'ok' : 'failed';
 }
 
 /** VS Code's escaping of 633 values: `\\` = backslash, `\xNN` = any other character. */
@@ -91,13 +107,18 @@ export function registerCommandMarks(
     if (cmd.decoration || cmd.prompt.isDisposed) {
       return;
     }
-    const decoration = term.registerDecoration({ marker: cmd.prompt, width: 1, layer: 'top' });
+    const decoration = term.registerDecoration({
+      marker: cmd.prompt,
+      width: 1,
+      layer: 'top',
+      overviewRulerOptions: { color: RULER_COLORS[markState(cmd)], position: 'left' },
+    });
     if (!decoration) {
       return;
     }
     cmd.decoration = decoration;
     decoration.onRender((el) => {
-      const state = cmd.end === undefined ? 'running' : cmd.exitCode === undefined ? 'neutral' : cmd.exitCode === 0 ? 'ok' : 'failed';
+      const state = markState(cmd);
       el.className = `xterm-decoration cmd-mark ${state}`;
       el.title =
         state === 'running'
@@ -137,6 +158,9 @@ export function registerCommandMarks(
     }
     if (cmd.command) {
       decorate(cmd);
+      if (cmd.decoration) {
+        cmd.decoration.options.overviewRulerOptions = { color: RULER_COLORS[markState(cmd)], position: 'left' };
+      }
       // onRender runs again on the next refresh, with the final state.
       term.refresh(0, term.rows - 1);
     } else {
@@ -291,6 +315,28 @@ export function registerCommandMarks(
     resetNavigation,
     isRunning() {
       return current !== undefined && current.exec !== undefined && current.end === undefined;
+    },
+    runningCommand() {
+      return current !== undefined && current.exec !== undefined && current.end === undefined ? current : undefined;
+    },
+    stickyCommand() {
+      const buf = term.buffer.active;
+      if (buf.type !== 'normal') {
+        return undefined;
+      }
+      const list = commands.filter((c) => c.decoration && !c.prompt.isDisposed);
+      const i = pickStickyCommand(
+        list.map((c) => ({ promptLine: c.prompt.line, endLine: lineOf(c.end) >= 0 ? lineOf(c.end) : undefined, command: c.command })),
+        buf.viewportY,
+      );
+      return i === undefined ? undefined : list[i];
+    },
+    revealCommand(cmd) {
+      if (cmd.prompt.isDisposed) {
+        return;
+      }
+      term.scrollToLine(cmd.prompt.line);
+      flash(cmd);
     },
     output(cmd) {
       const start = lineOf(cmd.exec) >= 0 ? lineOf(cmd.exec) : lineOf(cmd.input?.marker) + 1;

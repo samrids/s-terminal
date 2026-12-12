@@ -33,6 +33,7 @@ import { startClaudeEdits, useClaudeEdits } from './store/claude-edits-store';
 import { attentionQueue, nextAttention, startClaudeStatus, useClaudeStatus } from './store/claude-status-store';
 import { resumeCommand, startClaudeResume } from './lib/claude-resume';
 import { startClaudeContext, useClaudeContext } from './store/claude-context-store';
+import { useDevUrls } from './store/dev-urls-store';
 import { setKeepOutput, startKeepingOutput } from './lib/terminal-output';
 import { persistNow, useConfigStore } from './store/config-store';
 import { folderName, stripStatusGlyph, tabsOf, useWorkspace } from './store/workspace-store';
@@ -117,6 +118,7 @@ export function App() {
         useClaudeEdits.getState().unregister(id);
         useClaudeStatus.getState().remove(id);
         useClaudeContext.getState().remove(id);
+        useDevUrls.getState().remove(id);
         setProgress((p) => {
           if (!p[id]) {
             return p;
@@ -566,6 +568,7 @@ export function App() {
                   focusToken={focusToken}
                   paste={paste?.tabId === tab.id ? paste : undefined}
                   onCommandFinished={(command, exitCode, durationMs) => notifyCommand(tab.id, command, exitCode, durationMs)}
+                  onDevUrls={(urls) => useDevUrls.getState().set(tab.id, urls)}
                   onStatus={(s) => setStatuses((prev) => ({ ...prev, [tab.id]: s }))}
                   onProgress={(p) =>
                     setProgress((prev) => {

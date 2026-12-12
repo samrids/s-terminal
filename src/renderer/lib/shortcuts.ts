@@ -128,6 +128,8 @@ export function shortcutGroups(hotkey: string): ShortcutGroup[] {
         { keys: ['Drag a tab'], action: 'Reorder the tabs' },
         { keys: ['Right-click'], action: 'Menu of a tab, project, group, file or changed file' },
         { keys: ['Drag'], action: 'Files from the file tree or Explorer onto a terminal type their paths' },
+        { keys: ['Click'], action: 'The command header at the top of a terminal scrolls to that command' },
+        { keys: ['Click'], action: 'A dev server link under a terminal in the sidebar opens it in the browser' },
       ],
     },
   ];

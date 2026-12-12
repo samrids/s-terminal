@@ -7,6 +7,7 @@ import { describeSync, useGitSyncPolling, useProjectSync } from '../store/git-sy
 import { effectiveColor, projectColor, samePath, tabsOf } from '../store/workspace-store';
 import type { Tab } from '../store/workspace-store';
 import { ClaudeActivityLine } from './ClaudeActivityLine';
+import { DevUrlsLine } from './DevUrlsLine';
 import { ClaudeEdits } from './ClaudeEdits';
 import { ClaudeStatusIcon } from './ClaudeStatusIcon';
 import { ClaudeContextBadge } from './ClaudeContextBadge';
@@ -223,6 +224,7 @@ export function Sidebar(props: Props) {
         </button>
       </div>
       <ClaudeActivityLine status={claudeStatus[tab.id]} />
+      <DevUrlsLine tabId={tab.id} />
       <ClaudeEdits tabId={tab.id} root={root} onOpenDiff={props.onOpenClaudeDiff} />
       </Fragment>
     );

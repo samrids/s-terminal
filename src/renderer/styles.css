@@ -2188,6 +2188,34 @@ body,
   font-style: italic;
 }
 
+/* Dev server links under a terminal (lib/dev-ports.ts). */
+.side-tab-urls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  padding: 0 8px 2px 36px;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.side-tab-url {
+  padding: 0;
+  border: none;
+  background: none;
+  color: #4daafc;
+  font: inherit;
+  cursor: pointer;
+}
+
+.side-tab-url::before {
+  content: '↗ ';
+  color: var(--muted);
+}
+
+.side-tab-url:hover {
+  text-decoration: underline;
+}
+
 .claude-edits-header {
   display: flex;
   align-items: center;
@@ -2482,6 +2510,57 @@ body,
   background: rgba(0, 120, 212, 0.18);
   box-shadow: inset 2px 0 0 #3794ff;
   pointer-events: none;
+}
+
+/* ---- Sticky command header (VS Code's terminal sticky scroll) ---- */
+.terminal-sticky {
+  position: absolute;
+  top: 0;
+  /* Over the gutter and the first row, left of the scrollbar / overview ruler. */
+  left: 0;
+  right: 14px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  /* The text starts where the terminal's first column does (after the 8 px gutter). */
+  padding-left: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 3px 4px -2px rgba(0, 0, 0, 0.6);
+  border-bottom: 1px solid rgba(127, 127, 127, 0.3);
+}
+
+.terminal-sticky:hover {
+  filter: brightness(1.25);
+}
+
+.terminal-sticky-dot {
+  position: absolute;
+  left: 1px;
+  top: calc(50% - 3.5px);
+  width: 7px;
+  height: 7px;
+  box-sizing: border-box;
+  border-radius: 50%;
+}
+
+.terminal-sticky-dot.running {
+  border: 1.5px solid #8b8b8b;
+}
+
+.terminal-sticky-dot.neutral,
+.terminal-sticky-dot.ok {
+  background: #5a8fd6;
+}
+
+.terminal-sticky-dot.failed {
+  background: #f14c4c;
+}
+
+.terminal-sticky-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .settings-hint.settings-error {

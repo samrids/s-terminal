@@ -9,7 +9,10 @@ import { registerCwdTracking } from '../lib/cwd-tracking';
 import { DRAG_PATH, formatPathForShell } from '../lib/path-drop';
 import { registerFileLinks } from '../lib/file-links';
 import type { FileLinkTarget } from '../lib/file-links';
-import { registerCommandMarks } from '../lib/command-marks';
+import { markState, registerCommandMarks } from '../lib/command-marks';
+import type { CommandMarks, TermCommand } from '../lib/command-marks';
+import { createDevUrlWatcher } from '../lib/dev-ports';
+import { commandProgram } from '../lib/command-line';
 import { fromDisplay, toDisplay } from '../lib/thai-display';
 import { registerProgress } from '../lib/osc-progress';
 import { keepOutput, restoreOutput } from '../lib/terminal-output';
@@ -42,6 +45,8 @@ interface Callbacks {
   onProgress?: (p: TermProgress | undefined) => void;
   /** A command finished (shells that report its start: PowerShell, OSC 133 shells). */
   onCommandFinished?: (command: string, exitCode: number | undefined, durationMs: number) => void;
+  /** Local addresses the running command printed (lib/dev-ports.ts); [] when it finished. */
+  onDevUrls?: (urls: string[]) => void;
 }
 
 interface Props extends Callbacks {
@@ -76,7 +81,7 @@ function killQuietly(id: string): void {
  */
 export function TerminalView(props: Props) {
   const { settings, cwd, shell, fallbackCwd, startupCommand, keepId, visible, focusToken, paste } = props;
-  const { onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress, onCommandFinished } = props;
+  const { onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress, onCommandFinished, onDevUrls } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<XtermHandle | undefined>(undefined);
   const fitRef = useRef<(() => void) | undefined>(undefined);
@@ -90,10 +95,13 @@ export function TerminalView(props: Props) {
   const [dropping, setDropping] = useState(false);
   // Menu of a command mark (the dot in the left gutter).
   const [cmdMenu, setCmdMenu] = useState<{ x: number; y: number; items: MenuItem[] } | undefined>(undefined);
+  // The command shown in the sticky header (its prompt scrolled out above the view).
+  const [sticky, setSticky] = useState<TermCommand | undefined>(undefined);
+  const marksRef = useRef<CommandMarks | undefined>(undefined);
 
   useEffect(() => {
-    callbacksRef.current = { onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress, onCommandFinished };
-  }, [onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress, onCommandFinished]);
+    callbacksRef.current = { onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress, onCommandFinished, onDevUrls };
+  }, [onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress, onCommandFinished, onDevUrls]);
 
   // Created once on mount; settings changes are applied live below.
   useEffect(() => {
@@ -172,6 +180,7 @@ export function TerminalView(props: Props) {
       (target) => callbacksRef.current.onOpenFile?.(target),
     );
     registerProgress(term, (p) => callbacksRef.current.onProgress?.(p));
+    const devUrls = createDevUrlWatcher((urls) => callbacksRef.current.onDevUrls?.(urls));
     const marks = registerCommandMarks(
       term,
       (cmd, x, y) => {
@@ -189,11 +198,31 @@ export function TerminalView(props: Props) {
         setCmdMenu({ x, y, items });
       },
       (cmd, durationMs) => {
+        devUrls.reset();
         if (cmd.command) {
           callbacksRef.current.onCommandFinished?.(cmd.command, cmd.exitCode, durationMs);
         }
       },
     );
+    marksRef.current = marks;
+
+    // Sticky header: re-checked when the view scrolls or new output is drawn; React state changes
+    // only when the command shown changes.
+    let shownSticky: TermCommand | undefined;
+    let shownState = '';
+    const updateSticky = (): void => {
+      const next = marks.stickyCommand();
+      const state = next ? markState(next) : '';
+      if (next !== shownSticky || state !== shownState) {
+        shownSticky = next;
+        shownState = state;
+        // A new object, so the dot follows the command's state (running -> ok / failed).
+        setSticky(next ? { ...next } : undefined);
+      }
+    };
+    term.onScroll(updateSticky);
+    term.onRender(updateSticky);
+
     registerCwdTracking(term, (path) => {
       cwdNow = path;
       callbacksRef.current.onCwd?.(path);
@@ -331,10 +360,16 @@ export function TerminalView(props: Props) {
           id,
           (data) => {
             useClaudeStatus.getState().output(id);
+            // Dev server links: only from a running command, never from Claude's replies.
+            const running = marks.runningCommand();
+            if (running?.command && commandProgram(running.command) !== 'claude') {
+              devUrls.feed(data);
+            }
             term.write(toDisplay(data), () => ackData(id, data.length));
           },
           (code) => {
             sessionId = undefined;
+            devUrls.reset();
             status.exited = code;
             emit();
             callbacksRef.current.onProgress?.(undefined);
@@ -366,6 +401,7 @@ export function TerminalView(props: Props) {
       ro.disconnect();
       container.removeEventListener('contextmenu', onContextMenu);
       marks.dispose();
+      marksRef.current = undefined;
       kept?.dispose();
       detach?.();
       if (sessionId) {
@@ -457,6 +493,32 @@ export function TerminalView(props: Props) {
       }}
     >
       <div ref={containerRef} className="terminal-view" />
+      {sticky?.command && (
+        <div
+          className="terminal-sticky"
+          style={{
+            fontFamily: settings.fontFamily,
+            fontSize: settings.fontSize,
+            height: Math.round(settings.fontSize * settings.lineHeight),
+            lineHeight: `${Math.round(settings.fontSize * settings.lineHeight)}px`,
+            background: terminalScheme(settings.terminalTheme).theme.background,
+            color: terminalScheme(settings.terminalTheme).theme.foreground,
+          }}
+          title={`${sticky.command}\nClick to scroll to this command`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            marksRef.current?.revealCommand(sticky);
+            handleRef.current?.term.focus();
+          }}
+          onWheel={(e) => {
+            // The header sits over the first row: wheel events still scroll the terminal.
+            handleRef.current?.term.scrollLines(Math.sign(e.deltaY) * 3);
+          }}
+        >
+          <span className={`terminal-sticky-dot ${markState(sticky)}`} />
+          <span className="terminal-sticky-text">{sticky.command}</span>
+        </div>
+      )}
       {cmdMenu && (
         <ContextMenu
           x={cmdMenu.x}

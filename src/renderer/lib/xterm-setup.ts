@@ -13,7 +13,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Terminal } from '@xterm/xterm';
-import type { IDisposable } from '@xterm/xterm';
+import type { IDisposable, ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
@@ -50,6 +50,11 @@ export interface XtermHandle {
   /** Apply changed settings live (VS Code updateConfig()); the PTY keeps running. */
   updateSettings(settings: AppSettings): void;
   dispose(): void;
+}
+
+/** The scheme's colors plus the ruler's border (VS Code: editorOverviewRuler.border). */
+function xtermTheme(id: AppSettings['terminalTheme']): ITheme {
+  return { ...terminalScheme(id).theme, overviewRulerBorder: '#7f7f7f4d' };
 }
 
 export function createXterm(initialSettings: AppSettings): XtermHandle {
@@ -96,7 +101,10 @@ export function createXterm(initialSettings: AppSettings): XtermHandle {
         window.open(uri, '_blank');
       },
     },
-    theme: terminalScheme(settings.terminalTheme).theme,
+    // VS Code enables the overview ruler beside the scrollbar (command marks, find matches);
+    // 14 px is the width fit() already reserves for the scrollbar, so the cell grid is unchanged.
+    scrollbar: { width: 14, overviewRuler: { showTopBorder: true } },
+    theme: xtermTheme(settings.terminalTheme),
   });
 
   // VS Code _updateUnicodeVersion(): load Unicode11Addon, then activate '11'.
@@ -231,7 +239,7 @@ export function createXterm(initialSettings: AppSettings): XtermHandle {
         o.lineHeight = next.lineHeight;
       }
       if (themeChanged) {
-        o.theme = terminalScheme(next.terminalTheme).theme;
+        o.theme = xtermTheme(next.terminalTheme);
       }
       if (term.element) {
         if (shouldLoadWebgl()) {

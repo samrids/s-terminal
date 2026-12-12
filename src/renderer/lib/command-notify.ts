@@ -6,18 +6,13 @@
  */
 import { useConfigStore } from '../store/config-store';
 import { isWatching, terminalLabel } from './claude-notify';
+import { commandProgram } from './command-line';
 
 /** Shorter commands never get a toast. */
 export const COMMAND_NOTIFY_MIN_MS = 15_000;
 const MAX_COMMAND_CHARS = 100;
 
-/** The program a command line starts with, lower-case, without path, quotes, `&` or extension. */
-export function commandProgram(command: string): string {
-  const first = command.trim().replace(/^&\s*/, '').match(/^(?:"([^"]*)"|'([^']*)'|(\S+))/);
-  const word = first?.[1] ?? first?.[2] ?? first?.[3] ?? '';
-  const name = word.split(/[\\/]/).pop() ?? '';
-  return name.replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase();
-}
+export { commandProgram };
 
 /** "45 s", "2 min 5 s", "1 h 3 min". */
 export function formatDuration(ms: number): string {
