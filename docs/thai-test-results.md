@@ -128,3 +128,22 @@ Code's width calculation and the cursor still match.
   mode).
 - Not covered: a `ำ` whose consonant came in an earlier output chunk (rare), and Ctrl+click file links whose path has
   `ำ` (link text is read cell by cell).
+
+## s-terminal 0.2.8 (Tauri), 2026-12-12
+
+Rerun after 0.2.8 changed an xterm option for the first time since Phase 0: `scrollbar: { width: 14, overviewRuler }`
+turns on the overview ruler beside the scrollbar (command marks, find matches). 14 px is the width `fit()` already
+reserved for the scrollbar, so the cell grid is unchanged. The other 0.2.8 features (sticky command header, Quick
+Select, dev server links) are DOM overlays or decorations and do not touch rendering.
+
+- Stack: s-terminal 0.2.8 (installed from the GitHub release), WebView2 158.0.4370.61, xterm.js 6.1.0-beta.337,
+  bundled conpty.dll, Windows build 19045. Default font list; renderer not recorded.
+
+| # | Case | Result | Notes |
+|---|---|---|---|
+| T1 | Thai typed in Claude Code's input | ✅ Noom | `ที่บ้านทำตัวไม่ถูก เราต้องออกไปดำน้ำ ผิวคล้ำ ดำผุดำว่าย มันเยี่ยมมาก`: every mark on its base, `ำ` readable after tone marks, cursor right after the last character ([screenshot](screenshots/tauri-0.2.8-t1-claude.png)) |
+| T2 | ← → through Thai text | ✅ Noom | The cursor lands on whole cells (on `ไ` in [this screenshot](screenshots/tauri-0.2.8-t2-cursor.png)); no hidden space before `เ` / `ไ` |
+| T3–T7 | | ➖ not rerun | Nothing in 0.2.8 affects them beyond the cell grid checked above |
+
+The space visible before leading vowels (`มัน เยี่ยม`, `ไม่ เพี้ยน`, `ผมคิดว่า เป็น`) is the known look of narrow glyphs
+such as `เ` and `ไ` in a Cascadia Mono cell (see 0.2.5), not a width error: the cursor does not stop in it.
