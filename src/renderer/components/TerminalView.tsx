@@ -12,6 +12,8 @@ import type { FileLinkTarget } from '../lib/file-links';
 import { markState, registerCommandMarks } from '../lib/command-marks';
 import type { CommandMarks, TermCommand } from '../lib/command-marks';
 import { createDevUrlWatcher } from '../lib/dev-ports';
+import { startQuickSelect } from '../lib/quick-select';
+import type { QuickSelect } from '../lib/quick-select';
 import { commandProgram } from '../lib/command-line';
 import { fromDisplay, toDisplay } from '../lib/thai-display';
 import { registerProgress } from '../lib/osc-progress';
@@ -98,6 +100,8 @@ export function TerminalView(props: Props) {
   // The command shown in the sticky header (its prompt scrolled out above the view).
   const [sticky, setSticky] = useState<TermCommand | undefined>(undefined);
   const marksRef = useRef<CommandMarks | undefined>(undefined);
+  // Quick Select (Ctrl+Shift+Space): 'active' while labels show, 'none' briefly when nothing matched.
+  const [quickHint, setQuickHint] = useState<'active' | 'none' | undefined>(undefined);
 
   useEffect(() => {
     callbacksRef.current = { onStatus, onTitle, onReady, onExit, onCwd, onOpenFile, onProgress, onCommandFinished, onDevUrls };
@@ -164,7 +168,43 @@ export function TerminalView(props: Props) {
     fitRef.current = doFit;
     doFit();
 
+    // Quick Select: labels on screen while active; the key that ends it is swallowed up to its keyup,
+    // so the letter never reaches the shell.
+    let quick: QuickSelect | undefined;
+    let swallowUntilKeyUp = false;
+    let hintTimer: ReturnType<typeof setTimeout> | undefined;
+    const startQuick = (): void => {
+      quick?.cancel();
+      if (hintTimer) {
+        clearTimeout(hintTimer);
+        hintTimer = undefined;
+      }
+      quick = startQuickSelect(
+        term,
+        (text, paste) => {
+          if (paste) {
+            term.paste(text);
+          } else {
+            void window.nterm.clipboard.writeText(text);
+          }
+        },
+        () => {
+          quick = undefined;
+          setQuickHint(undefined);
+        },
+      );
+      if (quick) {
+        setQuickHint('active');
+      } else {
+        setQuickHint('none');
+        hintTimer = setTimeout(() => setQuickHint(undefined), 1500);
+      }
+    };
+    const cancelQuick = (): void => quick?.cancel();
+    container.addEventListener('mousedown', cancelQuick);
+
     term.onResize(({ cols, rows }) => {
+      cancelQuick();
       status.cols = cols;
       status.rows = rows;
       emit();
@@ -267,8 +307,29 @@ export function TerminalView(props: Props) {
     // (PSReadLine 2.4 binds only Shift+Insert to Paste, so a plain ^V did nothing in pwsh). Ctrl+C
     // copies only when there is a selection; otherwise it goes to the PTY as ^C (SIGINT).
     term.attachCustomKeyEventHandler((ev) => {
+      if (quick?.active) {
+        if (ev.type === 'keydown') {
+          quick.handleKey(ev);
+          swallowUntilKeyUp = !quick?.active;
+        }
+        ev.preventDefault();
+        return false;
+      }
+      if (swallowUntilKeyUp) {
+        if (ev.type === 'keyup') {
+          swallowUntilKeyUp = false;
+        }
+        ev.preventDefault();
+        return false;
+      }
       if (ev.type !== 'keydown') {
         return true;
+      }
+      // Ctrl+Shift+Space: Quick Select (WezTerm's key).
+      if (ev.ctrlKey && ev.shiftKey && !ev.altKey && ev.code === 'Space') {
+        startQuick();
+        ev.preventDefault();
+        return false;
       }
       const key = shortcutKey(ev);
       // Ctrl+Up / Ctrl+Down: previous / next command (VS Code). While a command runs (e.g. claude)
@@ -400,6 +461,11 @@ export function TerminalView(props: Props) {
       }
       ro.disconnect();
       container.removeEventListener('contextmenu', onContextMenu);
+      container.removeEventListener('mousedown', cancelQuick);
+      cancelQuick();
+      if (hintTimer) {
+        clearTimeout(hintTimer);
+      }
       marks.dispose();
       marksRef.current = undefined;
       kept?.dispose();
@@ -517,6 +583,17 @@ export function TerminalView(props: Props) {
         >
           <span className={`terminal-sticky-dot ${markState(sticky)}`} />
           <span className="terminal-sticky-text">{sticky.command}</span>
+        </div>
+      )}
+      {quickHint && (
+        <div className="quick-select-hint">
+          {quickHint === 'active' ? (
+            <>
+              Type a label to <b>copy</b> · Shift+label to <b>paste</b> · Esc to cancel
+            </>
+          ) : (
+            'Nothing to select on screen'
+          )}
         </div>
       )}
       {cmdMenu && (

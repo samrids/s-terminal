@@ -19,6 +19,7 @@ export const KEYS = {
   settings: 'Ctrl+,',
   shortcuts: 'Ctrl+Shift+/',
   find: 'Ctrl+F',
+  quickSelect: 'Ctrl+Shift+Space',
   copy: 'Ctrl+Shift+C',
   paste: 'Ctrl+Shift+V',
   prevCommand: 'Ctrl+↑',
@@ -87,6 +88,11 @@ export function shortcutGroups(hotkey: string): ShortcutGroup[] {
         { keys: [KEYS.find], action: 'Find' },
         { keys: [KEYS.prevCommand, KEYS.nextCommand], action: 'Previous / next command', note: 'At a prompt; while a program runs the keys go to it' },
         { keys: ['Ctrl+click'], action: 'Open a file path or link in the output' },
+        {
+          keys: [KEYS.quickSelect],
+          action: 'Quick Select: label the links, paths, hashes and numbers on screen',
+          note: 'Type a label to copy it, Shift+label to paste it into the terminal; Esc cancels',
+        },
       ],
     },
     {
