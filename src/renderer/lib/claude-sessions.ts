@@ -10,6 +10,15 @@ import type { FuzzyMatch } from './fuzzy';
 
 export const UNTITLED = 'Untitled session';
 
+/** Typed first in Quick Open (Ctrl+P): search the Claude sessions of every project. */
+export const SESSION_PREFIX = '@';
+
+/** The query after `@`, or undefined when Quick Open is not searching sessions. */
+export function sessionQuery(raw: string): string | undefined {
+  const t = raw.trimStart();
+  return t.startsWith(SESSION_PREFIX) ? t.slice(SESSION_PREFIX.length) : undefined;
+}
+
 /** "just now", "5 min ago", "3 h ago", "yesterday", "4 days ago", then the date. */
 export function sessionAge(modified: number, now: number): string {
   const min = Math.floor(Math.max(0, now - modified) / 60_000);
@@ -82,4 +91,39 @@ export function matchSessions(query: string, sessions: readonly ClaudeSessionInf
   }
   // Stable sort: equal scores stay newest first.
   return q.length === 0 ? out : out.sort((a, b) => b.match.score - a.match.score);
+}
+
+export interface ProjectSessions<P extends { name: string; path: string }> {
+  project: P;
+  sessions: readonly ClaudeSessionInfo[];
+}
+
+/**
+ * Quick Open's `@`: sessions of every project. Without a query, the newest first; with one, the
+ * best match first (title, then branch / folder / id, then the project's name).
+ */
+export function matchAllSessions<P extends { name: string; path: string }>(
+  query: string,
+  all: readonly ProjectSessions<P>[],
+  max: number,
+): (SessionMatch & { project: P })[] {
+  const q = normalizeQuery(query);
+  const out: (SessionMatch & { project: P })[] = [];
+  for (const { project, sessions } of all) {
+    const found = new Set<string>();
+    for (const m of matchSessions(query, sessions, project.path)) {
+      found.add(m.session.id);
+      out.push({ ...m, project });
+    }
+    const inProject = q.length > 0 ? fuzzyMatch(q, project.name) : undefined;
+    if (inProject) {
+      for (const session of sessions) {
+        if (!found.has(session.id)) {
+          out.push({ session, project, match: { score: inProject.score - 20, indices: [] } });
+        }
+      }
+    }
+  }
+  out.sort((a, b) => (q.length === 0 ? 0 : b.match.score - a.match.score) || b.session.modified - a.session.modified);
+  return out.slice(0, max);
 }

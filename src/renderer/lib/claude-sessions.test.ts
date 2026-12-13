@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ClaudeSessionInfo } from '../../shared/types';
-import { matchSessions, sessionAge, sessionFolder, sessionSource } from './claude-sessions';
+import { matchAllSessions, matchSessions, sessionAge, sessionFolder, sessionQuery, sessionSource } from './claude-sessions';
 
 const session = (id: string, title: string | null, extra: Partial<ClaudeSessionInfo> = {}): ClaudeSessionInfo => ({
   id,
@@ -56,5 +56,33 @@ describe('matchSessions', () => {
     expect(matchSessions('login', list, 'D:\\work\\app').map((m) => m.session.id)).toEqual(['a', 'b']);
     expect(matchSessions('api', list, 'D:\\work\\app').map((m) => m.session.id)).toEqual(['c']);
     expect(matchSessions('untitled', list, 'D:\\work\\app').map((m) => m.session.id)).toEqual(['b']);
+  });
+});
+
+describe('sessionQuery', () => {
+  it('takes what follows @', () => {
+    expect(sessionQuery('@login')).toBe('login');
+    expect(sessionQuery('  @')).toBe('');
+    expect(sessionQuery('login')).toBeUndefined();
+  });
+});
+
+describe('matchAllSessions', () => {
+  const app = { name: 'app', path: 'D:\\work\\app' };
+  const site = { name: 'website', path: 'D:\\work\\site' };
+  const all = [
+    { project: app, sessions: [session('a1', 'Fix login page', { modified: 30 }), session('a2', 'Old work', { modified: 10 })] },
+    { project: site, sessions: [session('s1', 'Landing page', { modified: 20, cwd: 'D:\\work\\site' })] },
+  ];
+  const ids = (q: string, max = 10): string[] => matchAllSessions(q, all, max).map((m) => m.session.id);
+
+  it('lists every project newest first without a query, up to max', () => {
+    expect(ids('')).toEqual(['a1', 's1', 'a2']);
+    expect(ids('', 2)).toEqual(['a1', 's1']);
+  });
+  it('matches titles before project names', () => {
+    expect(ids('page').sort()).toEqual(['a1', 's1']);
+    expect(ids('website')).toEqual(['s1']);
+    expect(matchAllSessions('website', all, 10)[0].project).toBe(site);
   });
 });

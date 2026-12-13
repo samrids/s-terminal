@@ -8,7 +8,7 @@ import {
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
 } from '../shared/types';
-import type { VersionInfo } from '../shared/types';
+import type { ClaudeSessionInfo, VersionInfo } from '../shared/types';
 import { AboutDialog } from './components/AboutDialog';
 import { AppMenu } from './components/AppMenu';
 import { ClaudeInbox } from './components/ClaudeInbox';
@@ -166,6 +166,20 @@ export function App() {
       refocus();
     },
     [refocus],
+  );
+
+  /** A past Claude session in a new terminal of its project, in the folder it started in. */
+  const resumeSession = useCallback(
+    (projectId: string, session: ClaudeSessionInfo) => {
+      useWorkspace.getState().newTab({
+        projectId,
+        cwd: session.cwd,
+        resumeClaude: session.id,
+        // The hook (and so `--resume` tracking) does not run in WSL.
+        ...(settings.defaultShell === 'wsl' ? { shell: 'powershell' as const } : {}),
+      });
+    },
+    [settings.defaultShell],
   );
 
   const openClaude = useCallback(
@@ -731,6 +745,7 @@ export function App() {
             }
           }}
           onEditSnippets={(projectId) => setSnippetsFor({ projectId })}
+          onResumeSession={resumeSession}
         />
       )}
       {sessionsFor &&
@@ -747,15 +762,7 @@ export function App() {
                 refocus();
               }}
               onActivateTab={(id) => ws.activate(id)}
-              onResume={(s) =>
-                ws.newTab({
-                  projectId: project.id,
-                  cwd: s.cwd,
-                  resumeClaude: s.id,
-                  // The hook (and so `--resume` tracking) does not run in WSL.
-                  ...(settings.defaultShell === 'wsl' ? { shell: 'powershell' as const } : {}),
-                })
-              }
+              onResume={(s) => resumeSession(project.id, s)}
             />
           );
         })()}

@@ -116,6 +116,7 @@ export function shortcutGroups(hotkey: string): ShortcutGroup[] {
         { keys: ['↑', '↓'], action: 'Move', note: 'Ctrl+N also moves down; PageUp / PageDown jump' },
         { keys: ['Enter'], action: 'Open' },
         { keys: ['>'], action: 'Snippets: paste text into the terminal you are in', note: 'Typed first; edit them in ☰ → Snippets… or a project’s right-click menu' },
+        { keys: ['@'], action: 'Claude sessions of every project: resume one in a new terminal', note: 'Typed first; a session already open goes to its terminal' },
         { keys: ['Esc'], action: 'Close' },
       ],
     },

@@ -1,6 +1,7 @@
 import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import type { Project, Snippet } from '../../shared/types';
+import type { ClaudeSessionInfo, Project, Snippet } from '../../shared/types';
+import { UNTITLED, matchAllSessions, sessionAge, sessionFolder, sessionQuery, sessionSource } from '../lib/claude-sessions';
 import { fuzzyMatch, normalizeQuery } from '../lib/fuzzy';
 import { matchSnippets, snippetPreview, snippetQuery } from '../lib/snippets';
 import type { SnippetSource } from '../lib/snippets';
@@ -21,20 +22,26 @@ interface Props {
   onPasteSnippet(snippet: Snippet): void;
   /** Edit the global snippets (null) or a project's. */
   onEditSnippets(projectId: string | null): void;
+  /** Resume a past Claude session in a new terminal of its project. */
+  onResumeSession(projectId: string, session: ClaudeSessionInfo): void;
 }
 
 /** project id -> its files (relative), kept between openings so the list shows at once. */
 const fileCache = new Map<string, { files: string[]; truncated: boolean }>();
+/** project id -> its past Claude sessions (newest first), kept like fileCache. */
+const sessionCache = new Map<string, ClaudeSessionInfo[]>();
 
 const MAX_TERMINALS = 8;
 const MAX_PROJECTS = 5;
 const MAX_FILES = 50;
+const MAX_SESSIONS = 50;
 
 type Item =
   | { kind: 'tab'; tab: Tab; project?: Project; match: FuzzyMatch }
   | { kind: 'project'; project: Project; match: FuzzyMatch }
   | { kind: 'file'; project: Project; rel: string; match: FuzzyMatch; /** where the file name starts in `rel` */ nameAt: number }
   | { kind: 'snippet'; snippet: Snippet; project?: string; match: FuzzyMatch }
+  | { kind: 'session'; session: ClaudeSessionInfo; project: Project; match: FuzzyMatch }
   | { kind: 'edit'; projectId: string | null; label: string };
 
 /** Items ranked by a fuzzy match. */
@@ -45,6 +52,7 @@ const SECTION: Record<Item['kind'], string> = {
   project: 'Projects',
   file: 'Files',
   snippet: 'Snippets',
+  session: 'Claude sessions',
   edit: 'Manage',
 };
 
@@ -100,7 +108,7 @@ function matchFile(q: string, rel: string): { match: FuzzyMatch; nameAt: number 
  * content search); git-ignored files are left out. Starting with `>` searches snippets instead
  * (owner decision 2026-12-08): the active terminal's project's own first, then the global ones.
  */
-export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile, onPasteSnippet, onEditSnippets }: Props) {
+export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile, onPasteSnippet, onEditSnippets, onResumeSession }: Props) {
   const tabs = useWorkspace((s) => s.tabs);
   const projects = useWorkspace((s) => s.projects);
   const peacock = useWorkspace((s) => s.peacock);
@@ -137,11 +145,51 @@ export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile,
   }, [projects]);
   const loading = projects.filter((p) => !refreshed.has(p.id) && !fileCache.has(p.id)).length;
 
+  // `@`: past Claude sessions of every project, read once per opening (the cached ones show meanwhile).
+  const wantSessions = sessionQuery(query) !== undefined;
+  const [sessionsRead, setSessionsRead] = useState<ReadonlySet<string>>(() => new Set());
+  const [now] = useState(() => Date.now());
+  useEffect(() => {
+    if (!wantSessions) {
+      return;
+    }
+    let alive = true;
+    for (const p of projects) {
+      const done = (): void => {
+        if (alive) {
+          setSessionsRead((s) => new Set(s).add(p.id));
+        }
+      };
+      window.nterm.claude
+        .sessions(p.path)
+        .then((list) => {
+          sessionCache.set(p.id, list);
+          done();
+        })
+        .catch(done);
+    }
+    return () => {
+      alive = false;
+    };
+  }, [wantSessions, projects]);
+  const sessionsLoading = projects.filter((p) => !sessionsRead.has(p.id) && !sessionCache.has(p.id)).length;
+  /** Claude session id -> the terminal it runs in now. */
+  const openIn = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const t of tabs) {
+      if (t.claudeSession && t.kind !== 'file' && t.kind !== 'diff') {
+        m.set(t.claudeSession, t.id);
+      }
+    }
+    return m;
+  }, [tabs]);
+
   // Snippets go into the terminal you are in (not a file or diff tab).
   const activeTab = tabs.find((t) => t.id === activeTabId);
   const target = activeTab && activeTab.kind !== 'file' && activeTab.kind !== 'diff' ? activeTab : undefined;
   const targetProject = target?.projectId ? projects.find((p) => p.id === target.projectId) : undefined;
   const sq = snippetQuery(deferred);
+  const cq = sq === undefined ? sessionQuery(deferred) : undefined;
 
   const items = useMemo((): Item[] => {
     if (sq !== undefined) {
@@ -156,6 +204,11 @@ export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile,
         edits.push({ kind: 'edit', projectId: targetProject.id, label: `Edit snippets of ${targetProject.name}…` });
       }
       return [...found, ...edits];
+    }
+    if (cq !== undefined) {
+      void sessionsRead; // re-run when a list arrives
+      const all = projects.map((project) => ({ project, sessions: sessionCache.get(project.id) ?? [] }));
+      return matchAllSessions(cq, all, MAX_SESSIONS).map((m): Item => ({ kind: 'session', ...m }));
     }
     void refreshed; // re-run when a file list arrives
     const q = normalizeQuery(deferred);
@@ -195,7 +248,7 @@ export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile,
       }
     }
     return [...best(tabItems, MAX_TERMINALS), ...best(projectItems, MAX_PROJECTS), ...best(fileItems, MAX_FILES)];
-  }, [deferred, sq, tabs, projects, refreshed, targetProject, globalSnippets]);
+  }, [deferred, sq, cq, tabs, projects, refreshed, sessionsRead, targetProject, globalSnippets]);
 
   const current = Math.min(selected, Math.max(0, items.length - 1));
 
@@ -211,9 +264,20 @@ export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile,
       // Nowhere to paste: the footer says why.
       return;
     }
+    if (item.kind === 'session' && !openIn.has(item.session.id) && !item.session.cwdExists) {
+      // Its folder is gone: the footer says why.
+      return;
+    }
     onClose();
     if (item.kind === 'snippet') {
       onPasteSnippet(item.snippet);
+    } else if (item.kind === 'session') {
+      const tabId = openIn.get(item.session.id);
+      if (tabId) {
+        onActivateTab(tabId);
+      } else {
+        onResumeSession(item.project.id, item.session);
+      }
     } else if (item.kind === 'edit') {
       onEditSnippets(item.projectId);
     } else if (item.kind === 'tab') {
@@ -260,7 +324,7 @@ export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile,
           className="quick-open-input"
           autoFocus
           spellCheck={false}
-          placeholder="Go to a terminal, project or file… (type > for snippets)"
+          placeholder="Go to a terminal, project or file… (type > for snippets, @ for Claude sessions)"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -322,6 +386,33 @@ export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile,
                   </span>
                 </div>
               );
+            } else if (item.kind === 'session') {
+              const s = item.session;
+              const tabId = openIn.get(s.id);
+              const gone = !tabId && !s.cwdExists;
+              const folder = sessionFolder(s.cwd, item.project.path);
+              const detail = [
+                item.project.name + (folder ? `\\${folder}` : ''),
+                sessionAge(s.modified, now),
+                s.branch,
+                sessionSource(s.entrypoint),
+                tabId ? 'open in a terminal' : gone ? 'folder gone' : '',
+              ].filter(Boolean);
+              row = (
+                <div
+                  {...common}
+                  className={`${className}${gone ? ' claude-session-gone' : ''}`}
+                  aria-disabled={gone}
+                  key={`c:${s.id}`}
+                  title={`${s.title ?? UNTITLED}\n${s.cwd}\nSession ${s.id}`}
+                >
+                  <span className="quick-open-icon">{tabId ? '●' : '✳'}</span>
+                  <span className={`quick-open-label${s.title ? '' : ' claude-session-untitled'}`}>
+                    <Highlight text={s.title ?? UNTITLED} indices={item.match.indices} />
+                  </span>
+                  <span className="quick-open-detail">{detail.join(' · ')}</span>
+                </div>
+              );
             } else if (item.kind === 'edit') {
               row = (
                 <div {...common} key={`e:${item.projectId ?? ''}`}>
@@ -354,8 +445,13 @@ export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile,
               </Fragment>
             );
           })}
-          {items.length === 0 && (
+          {items.length === 0 && cq === undefined && sq === undefined && (
             <div className="quick-open-empty">{loading > 0 ? 'Loading files…' : 'No matching terminal, project or file.'}</div>
+          )}
+          {items.length === 0 && cq !== undefined && (
+            <div className="quick-open-empty">
+              {sessionsLoading > 0 ? 'Loading Claude sessions…' : cq.trim() ? 'No matching Claude session.' : 'No Claude sessions in these projects yet.'}
+            </div>
           )}
           {sq !== undefined && !items.some((i) => i.kind === 'snippet') && (
             <div className="quick-open-empty">
@@ -370,6 +466,21 @@ export function QuickOpen({ onClose, onActivateTab, onSelectProject, onOpenFile,
             ) : (
               'Switch to a terminal first: snippets are pasted into the terminal you are in.'
             )
+          ) : cq !== undefined ? (
+            (() => {
+              const it = items[current];
+              if (it?.kind === 'session' && openIn.has(it.session.id)) {
+                return 'Already running in a terminal: Enter goes there.';
+              }
+              if (it?.kind === 'session' && !it.session.cwdExists) {
+                return `Its folder no longer exists (${it.session.cwd}), so it cannot be resumed.`;
+              }
+              return (
+                <>
+                  <kbd>Enter</kbd> resumes it in a new terminal (<code>claude --resume</code>) · filter by title, branch, folder or project
+                </>
+              );
+            })()
           ) : typed ? (
             truncated.length > 0 ? (
               `Only the first 20,000 files of ${truncated.join(', ')} are searched.`
