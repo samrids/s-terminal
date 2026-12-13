@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Project } from '../../shared/types';
+import type { AppSettings, Project } from '../../shared/types';
+import { resumeCommand } from '../lib/claude-resume';
 import {
   effectiveColor,
   folderName,
@@ -152,5 +153,24 @@ describe('workspace store', () => {
     useWorkspace.getState().moveFilePath('C:\\proj\\source\\app.ts', 'C:\\proj\\source\\main.ts');
     const f1 = useWorkspace.getState().tabs.find((t) => t.id === 'f1');
     expect(f1?.title).toBe('main.ts');
+  });
+
+  it('newTab with resumeClaude resumes that session once, whatever the restart setting', () => {
+    const ws = useWorkspace.getState();
+    const id = ws.newTab({ projectId: 'p1', cwd: 'C:\\proj\\api', resumeClaude: 'abc-123' });
+    const t = useWorkspace.getState().tabs.find((x) => x.id === id);
+    expect(t).toMatchObject({ cwd: 'C:\\proj\\api', claudeSession: 'abc-123', resumeOnStart: true, startupCommand: 'claude' });
+    const settings = { resumeClaude: false } as AppSettings;
+    expect(t && resumeCommand(t, settings)).toBe('claude --resume abc-123');
+    // Typed: the session is dropped (its SessionStart sets it again) and so is the one-off resume.
+    ws.setClaudeSession(id, undefined);
+    const after = useWorkspace.getState().tabs.find((x) => x.id === id);
+    expect(after?.resumeOnStart).toBeUndefined();
+    ws.setClaudeSession(id, 'abc-123');
+    const again = useWorkspace.getState().tabs.find((x) => x.id === id);
+    expect(again && resumeCommand(again, settings)).toBeUndefined();
+    // Not a plain id: ignored.
+    const bad = ws.newTab({ projectId: 'p1', resumeClaude: 'x; rm -rf' });
+    expect(useWorkspace.getState().tabs.find((x) => x.id === bad)?.claudeSession).toBeUndefined();
   });
 });

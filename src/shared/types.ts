@@ -320,6 +320,22 @@ export interface ClaudeEditEvent {
   cwd: string | null;
 }
 
+/** A past Claude Code session of a project (src-tauri/src/claude_sessions.rs): metadata only. */
+export interface ClaudeSessionInfo {
+  /** Claude Code's session id (a plain id, checked by main). */
+  id: string;
+  /** The `/rename` name, else Claude's own title; null if it has none yet. */
+  title: string | null;
+  /** The folder `claude` started in: `claude --resume` finds the session from there. */
+  cwd: string;
+  cwdExists: boolean;
+  branch: string | null;
+  /** Last change, ms since the Unix epoch. */
+  modified: number;
+  /** Where it ran: "cli", "claude-vscode", "claude-desktop", ... */
+  entrypoint: string | null;
+}
+
 /** Claude Code session ids are typed into a shell (`claude --resume <id>`): plain ids only. */
 export function isClaudeSessionId(id: string): boolean {
   return /^[A-Za-z0-9_-]{1,64}$/.test(id);

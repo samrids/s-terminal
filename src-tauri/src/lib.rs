@@ -6,6 +6,7 @@ mod applog;
 mod claude_activity;
 mod claude_context;
 mod claude_hook;
+mod claude_sessions;
 mod claude_watch;
 mod config;
 mod conpty;
@@ -303,7 +304,7 @@ fn app_notify(app: tauri::AppHandle, tab_id: String, title: String, body: String
     }
     // Installed builds: the Start menu shortcut carries our AppUserModelID (= the bundle
     // identifier, set by the NSIS installer). Dev builds have no shortcut, so borrow PowerShell's
-    // (as tauri-plugin-notification does); an exe run straight from targetelease shows nothing.
+    // (as tauri-plugin-notification does); an exe run straight from target\release shows nothing.
     let app_id = if cfg!(debug_assertions) {
         tauri_winrt_notification::Toast::POWERSHELL_APP_ID.to_string()
     } else {
@@ -537,6 +538,15 @@ fn strip_prefix_ci(path: &Path, prefix: &Path) -> Option<String> {
     let r = r.trim_end_matches(['\\', '/']);
     let rest = p.get(r.len()..)?;
     (p[..r.len()].eq_ignore_ascii_case(r) && rest.starts_with(['\\', '/'])).then(|| rest[1..].to_string())
+}
+
+/// Past Claude Code sessions that ran in a project folder (or inside it), newest first: metadata
+/// only (id, title, folder, branch, time), read from Claude Code's own projects folder.
+#[tauri::command]
+async fn claude_sessions(state: State<'_, AppState>, project_dir: String) -> CmdResult<Vec<claude_sessions::SessionInfo>> {
+    let dir = state.in_project(&project_dir)?;
+    let Some(projects) = claude_context::projects_dir() else { return Ok(Vec::new()) };
+    tauri::async_runtime::spawn_blocking(move || claude_sessions::list(&dir, &projects)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -995,6 +1005,7 @@ pub fn run() {
             git_diff,
             claude_edit_diff,
             claude_edit_forget,
+            claude_sessions,
         ])
         .build(tauri::generate_context!())
         .expect("error while building s-terminal");

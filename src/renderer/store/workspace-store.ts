@@ -22,6 +22,11 @@ export interface Tab extends TabState {
   diff?: { relPath: string; staged: boolean; claudeSession?: string };
   /** File tabs: move the cursor to this position (1-based); a new token re-applies it. */
   reveal?: FileReveal;
+  /**
+   * Opened to resume a past Claude session (claudeSession): resume it when the shell starts even
+   * if "Resume Claude sessions after a restart" is off. Not saved.
+   */
+  resumeOnStart?: boolean;
 }
 
 export interface FileReveal {
@@ -40,6 +45,8 @@ export interface NewTabOptions {
   shell?: ShellKind;
   title?: string;
   startupCommand?: string;
+  /** Resume this Claude Code session (`claude --resume <id>`) when the shell starts. */
+  resumeClaude?: string;
 }
 
 /** Key for "the group a tab belongs to"; ungrouped tabs share one key. */
@@ -434,6 +441,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (opts.startupCommand) {
       tab.startupCommand = opts.startupCommand;
     }
+    if (opts.resumeClaude && isClaudeSessionId(opts.resumeClaude)) {
+      tab.claudeSession = opts.resumeClaude;
+      tab.resumeOnStart = true;
+      // The resumed session is still Claude's: a restart without it starts a new one, like "Open Claude here".
+      tab.startupCommand ??= 'claude';
+    }
     set({ tabs: [...tabs, tab] });
     get().activate(tab.id);
     return tab.id;
@@ -569,6 +582,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           next.claudeSession = session;
         } else {
           delete next.claudeSession;
+          delete next.resumeOnStart;
         }
         return next;
       }),

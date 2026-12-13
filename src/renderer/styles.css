@@ -2702,3 +2702,18 @@ body,
   padding: 12px 0;
   color: var(--muted);
 }
+
+/* Claude sessions of a project (ClaudeSessions.tsx), on top of the Quick Open styles. */
+.claude-session-untitled {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.claude-session-gone {
+  opacity: 0.5;
+}
+
+.quick-open-footer code {
+  font-family: Consolas, monospace;
+  font-size: 11px;
+}

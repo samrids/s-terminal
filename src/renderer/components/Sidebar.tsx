@@ -52,6 +52,8 @@ interface Props {
   onToggleGit(projectId: string): void;
   /** Edit the project's own snippets. */
   onEditSnippets(projectId: string): void;
+  /** List the project's past Claude sessions (to resume one). */
+  onClaudeSessions(projectId: string): void;
   onOpenDiff(projectId: string, repoRoot: string, relPath: string, staged: boolean): void;
   onOpenFile(projectId: string, path: string): void;
   /** Open what Claude changed in a file (from a terminal's "Claude changed" list). */
@@ -299,9 +301,9 @@ export function Sidebar(props: Props) {
       items.push({ label: 'Remove from group', onSelect: () => props.onPlaceProject(project.id, null) });
     }
     items.push(
+      { label: 'Claude sessions…', separatorBefore: true, onSelect: () => props.onClaudeSessions(project.id) },
       {
         label: project.snippets ? `Snippets… (${project.snippets.length})` : 'Snippets…',
-        separatorBefore: true,
         onSelect: () => props.onEditSnippets(project.id),
       },
       { label: 'Rename', separatorBefore: true, onSelect: () => setEditingProjectId(project.id) },

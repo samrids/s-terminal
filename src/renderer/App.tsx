@@ -19,6 +19,7 @@ import { ImageView } from './components/ImageView';
 import { QuickOpen } from './components/QuickOpen';
 import { SettingsDialog } from './components/SettingsDialog';
 import { SnippetsDialog } from './components/SnippetsDialog';
+import { ClaudeSessions } from './components/ClaudeSessions';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { Sidebar } from './components/Sidebar';
 import { TabBar } from './components/TabBar';
@@ -66,6 +67,8 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   /** Snippets being edited: the global ones (null) or a project's. */
   const [snippetsFor, setSnippetsFor] = useState<{ projectId: string | null } | undefined>();
+  /** Project whose past Claude sessions are listed. */
+  const [sessionsFor, setSessionsFor] = useState<string | undefined>();
   /** The last snippet pasted from Quick Open (a new object each time) and its terminal. */
   const [paste, setPaste] = useState<{ tabId: string; text: string; run: boolean } | undefined>();
   /** Why the show/hide shortcut could not be registered (shown in Settings). */
@@ -455,6 +458,7 @@ export function App() {
           onToggleFiles={ws.toggleFiles}
           onToggleGit={ws.toggleGit}
           onEditSnippets={(projectId) => setSnippetsFor({ projectId })}
+          onClaudeSessions={setSessionsFor}
           onOpenDiff={(projectId, root, rel, staged) => {
             ws.openDiff(projectId, root, rel, staged);
             refocus();
@@ -729,6 +733,32 @@ export function App() {
           onEditSnippets={(projectId) => setSnippetsFor({ projectId })}
         />
       )}
+      {sessionsFor &&
+        (() => {
+          const project = ws.projects.find((p) => p.id === sessionsFor);
+          if (!project) {
+            return null;
+          }
+          return (
+            <ClaudeSessions
+              project={project}
+              onClose={() => {
+                setSessionsFor(undefined);
+                refocus();
+              }}
+              onActivateTab={(id) => ws.activate(id)}
+              onResume={(s) =>
+                ws.newTab({
+                  projectId: project.id,
+                  cwd: s.cwd,
+                  resumeClaude: s.id,
+                  // The hook (and so `--resume` tracking) does not run in WSL.
+                  ...(settings.defaultShell === 'wsl' ? { shell: 'powershell' as const } : {}),
+                })
+              }
+            />
+          );
+        })()}
       {snippetsFor &&
         (() => {
           const project = snippetsFor.projectId ? ws.projects.find((p) => p.id === snippetsFor.projectId) : undefined;

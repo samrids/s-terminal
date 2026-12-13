@@ -4,6 +4,7 @@ import type {
   ClaudeActivityEvent,
   ClaudeContextEvent,
   ClaudeEditEvent,
+  ClaudeSessionInfo,
   DirEntry,
   FileList,
   GitDiff,
@@ -132,6 +133,8 @@ export interface NTermApi {
     diff(sessionId: string, path: string): Promise<ClaudeDiff>;
     /** Drop the kept copies (one file, or all of the session). */
     forget(sessionId: string, path?: string): void;
+    /** Past Claude sessions that ran in a project folder (or inside it), newest first. */
+    sessions(projectDir: string): Promise<ClaudeSessionInfo[]>;
   };
   /** Clipboard goes through main: navigator.clipboard.readText is blocked in the sandboxed renderer. */
   clipboard: {

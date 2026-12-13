@@ -145,7 +145,7 @@ pub fn scan_activity(path: &Path) -> std::io::Result<Option<Activity>> {
 }
 
 /// Feeds the lines of the last `max` bytes of a file to `f`, newest first, until it returns Some.
-fn scan_back<T>(path: &Path, max: u64, mut f: impl FnMut(&[u8]) -> Option<T>) -> std::io::Result<Option<T>> {
+pub(crate) fn scan_back<T>(path: &Path, max: u64, mut f: impl FnMut(&[u8]) -> Option<T>) -> std::io::Result<Option<T>> {
     let mut file = File::open(path)?;
     let len = file.metadata()?.len();
     let stop = len.saturating_sub(max);
@@ -174,7 +174,7 @@ fn scan_back<T>(path: &Path, max: u64, mut f: impl FnMut(&[u8]) -> Option<T>) ->
 }
 
 /// Claude Code's `projects` folder (transcripts live there), next to its settings file.
-fn projects_dir() -> Option<PathBuf> {
+pub(crate) fn projects_dir() -> Option<PathBuf> {
     crate::claude_hook::claude_settings_path().and_then(|p| p.parent().map(|d| d.join("projects")))
 }
 

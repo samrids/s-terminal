@@ -49,7 +49,7 @@ const SECTION: Record<Item['kind'], string> = {
 };
 
 /** `text` with the matched characters highlighted; `offset` shifts the match positions. */
-function Highlight({ text, indices, offset = 0 }: { text: string; indices: number[]; offset?: number }) {
+export function Highlight({ text, indices, offset = 0 }: { text: string; indices: number[]; offset?: number }) {
   const hits = new Set(indices.map((i) => i - offset));
   if (hits.size === 0) {
     return <>{text}</>;

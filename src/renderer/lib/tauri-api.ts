@@ -227,6 +227,7 @@ const api: NTermApi = {
     onActivity: (cb) => subscribe(activityListeners, cb),
     diff: (sessionId, path) => invoke('claude_edit_diff', { sessionId, path }),
     forget: (sessionId, path) => fire('claude_edit_forget', { sessionId, path: path ?? null }),
+    sessions: (projectDir) => invoke('claude_sessions', { projectDir }),
   },
   clipboard: {
     readText: () => invoke('clipboard_read'),

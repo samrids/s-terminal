@@ -46,12 +46,13 @@ export function startClaudeResume(): void {
 
 /**
  * What a terminal types when it starts: `claude --resume <id>` if Claude was still running in it
- * when the app closed (and the setting is on), else undefined (its own startup command applies).
- * WSL terminals never get a session (the Windows hook does not run there).
+ * when the app closed (and the setting is on) or it was opened to resume a past session, else
+ * undefined (its own startup command applies). WSL terminals never get a session (the Windows
+ * hook does not run there).
  */
 export function resumeCommand(tab: Tab, settings: AppSettings): string | undefined {
   const id = tab.claudeSession;
-  if (!settings.resumeClaude || !id || !isClaudeSessionId(id) || tab.kind === 'file' || tab.shell === 'wsl') {
+  if (!(settings.resumeClaude || tab.resumeOnStart) || !id || !isClaudeSessionId(id) || tab.kind === 'file' || tab.shell === 'wsl') {
     return undefined;
   }
   return `claude --resume ${id}`;
