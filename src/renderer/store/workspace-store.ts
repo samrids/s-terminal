@@ -17,9 +17,10 @@ export interface Tab extends TabState {
   /**
    * Diff tabs: what to compare (repo-relative path; staged = HEAD->index, else index->working tree).
    * With claudeSession: the file before Claude's first edit in that terminal -> the file now
-   * (relPath is then only a label).
+   * (relPath is then only a label). With review: every file Claude changed in that terminal (tab
+   * id) this turn, one after another (no filePath; relPath and staged unused).
    */
-  diff?: { relPath: string; staged: boolean; claudeSession?: string };
+  diff?: { relPath: string; staged: boolean; claudeSession?: string; review?: string };
   /** File tabs: move the cursor to this position (1-based); a new token re-applies it. */
   reveal?: FileReveal;
   /**
@@ -125,6 +126,8 @@ interface WorkspaceState {
   openDiff(projectId: string | null, repoRoot: string, relPath: string, staged: boolean): string;
   /** Open (or focus) what Claude changed in a file: before its first edit in that terminal -> now. */
   openClaudeDiff(projectId: string | null, sessionId: string, filePath: string, label: string): string;
+  /** Open (or focus) the review of every file Claude changed in a terminal this turn. */
+  openClaudeReview(terminalTabId: string): string | undefined;
   setPeacock(colors: Record<string, string>): void;
   /** undefined = no color (a tab then shows its project's color). */
   setProjectColor(id: string, color: string | undefined): void;
@@ -744,6 +747,39 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       renamed: false,
       autoTitle: title,
       cwd: dirname(filePath),
+      shell: defaultShell,
+      pinned: false,
+      order: group.length > 0 ? Math.max(...group.map((x) => x.order)) + 1 : 0,
+      started: false,
+      dirty: false,
+    };
+    set({ tabs: [...tabs, tab] });
+    get().activate(tab.id);
+    return tab.id;
+  },
+
+  openClaudeReview(terminalTabId) {
+    const { tabs, defaultShell } = get();
+    const terminal = tabs.find((t) => t.id === terminalTabId);
+    if (!terminal) {
+      return undefined;
+    }
+    const existing = tabs.find((t) => t.kind === 'diff' && t.diff?.review === terminalTabId);
+    if (existing) {
+      get().activate(existing.id);
+      return existing.id;
+    }
+    const group = tabsOf(tabs, terminal.projectId);
+    const title = `Claude's changes (${terminal.title})`;
+    const tab: Tab = {
+      id: crypto.randomUUID(),
+      kind: 'diff',
+      diff: { relPath: '', staged: false, review: terminalTabId },
+      projectId: terminal.projectId,
+      title,
+      renamed: false,
+      autoTitle: title,
+      cwd: terminal.cwd,
       shell: defaultShell,
       pinned: false,
       order: group.length > 0 ? Math.max(...group.map((x) => x.order)) + 1 : 0,

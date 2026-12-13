@@ -20,6 +20,7 @@ import { QuickOpen } from './components/QuickOpen';
 import { SettingsDialog } from './components/SettingsDialog';
 import { SnippetsDialog } from './components/SnippetsDialog';
 import { ClaudeSessions } from './components/ClaudeSessions';
+import { ClaudeReview } from './components/ClaudeReview';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { Sidebar } from './components/Sidebar';
 import { TabBar } from './components/TabBar';
@@ -489,6 +490,10 @@ export function App() {
               refocus();
             }
           }}
+          onReviewClaudeEdits={(tabId) => {
+            ws.openClaudeReview(tabId);
+            refocus();
+          }}
           activeFilePath={activeTab?.kind === 'file' ? activeTab.filePath : undefined}
         />
       )}
@@ -566,6 +571,18 @@ export function App() {
                 />
               ) : null;
             })}
+          {ws.tabs
+            .filter((tab) => tab.started && tab.kind === 'diff' && tab.diff?.review)
+            .map((tab) => (
+              <ClaudeReview
+                key={tab.id}
+                terminalTabId={tab.diff?.review ?? ''}
+                root={ws.projects.find((p) => p.id === tab.projectId)?.path}
+                settings={settings}
+                visible={tab.id === ws.activeTabId}
+                onOpenFile={(path) => ws.openFile(tab.projectId, path)}
+              />
+            ))}
           {ws.tabs
             .filter((tab) => tab.started && tab.kind !== 'file' && tab.kind !== 'diff')
             .map((tab) => {
@@ -826,7 +843,7 @@ export function App() {
       <footer className="status-bar">
         {(activeTab?.kind === 'file' || activeTab?.kind === 'diff') && (
           <span className="status-file" title={activeTab.filePath}>
-            {activeTab.filePath}
+            {activeTab.filePath ?? activeTab.title}
             {activeTab.dirty ? ' ● unsaved — Ctrl+S to save' : ''}
           </span>
         )}

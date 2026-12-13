@@ -155,6 +155,19 @@ describe('workspace store', () => {
     expect(f1?.title).toBe('main.ts');
   });
 
+  it('openClaudeReview opens one review tab per terminal', () => {
+    const ws = useWorkspace.getState();
+    const id = ws.openClaudeReview('a');
+    const t = useWorkspace.getState().tabs.find((x) => x.id === id);
+    expect(t).toMatchObject({ kind: 'diff', projectId: 'p1', diff: { review: 'a' } });
+    expect(t?.filePath).toBeUndefined();
+    expect(ws.openClaudeReview('a')).toBe(id);
+    expect(useWorkspace.getState().activeTabId).toBe(id);
+    expect(ws.openClaudeReview('missing')).toBeUndefined();
+    // Not saved: diff tabs never are.
+    expect(useWorkspace.getState().toPersisted().tabs.some((x) => x.id === id)).toBe(false);
+  });
+
   it('newTab with resumeClaude resumes that session once, whatever the restart setting', () => {
     const ws = useWorkspace.getState();
     const id = ws.newTab({ projectId: 'p1', cwd: 'C:\\proj\\api', resumeClaude: 'abc-123' });

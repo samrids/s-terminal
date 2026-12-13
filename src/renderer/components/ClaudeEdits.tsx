@@ -9,6 +9,8 @@ interface Props {
   /** Project root (paths are shown relative to it), if the terminal is in a project. */
   root: string | undefined;
   onOpenDiff(tabId: string, path: string, label: string): void;
+  /** Open every changed file's diff in one tab. */
+  onReview(tabId: string): void;
 }
 
 function label(root: string | undefined, path: string): string {
@@ -23,7 +25,7 @@ function label(root: string | undefined, path: string): string {
  * Under a terminal in the sidebar: the file Claude is editing right now, and the files it has
  * edited in this terminal (click = what changed since Claude's first edit of it).
  */
-export function ClaudeEdits({ tabId, root, onOpenDiff }: Props) {
+export function ClaudeEdits({ tabId, root, onOpenDiff, onReview }: Props) {
   const edits = useClaudeEdits((s) => s.byTab[tabId]);
   const clear = useClaudeEdits((s) => s.clear);
   const [open, setOpen] = useState(true);
@@ -46,6 +48,18 @@ export function ClaudeEdits({ tabId, root, onOpenDiff }: Props) {
             `Claude changed ${edits.files.length} file${edits.files.length === 1 ? '' : 's'}`
           )}
         </span>
+        {edits.files.length > 0 && (
+          <button
+            className="claude-edits-review"
+            title="Review every file Claude changed, one diff after another, in one tab"
+            onClick={(e) => {
+              e.stopPropagation();
+              onReview(tabId);
+            }}
+          >
+            Review
+          </button>
+        )}
         <button
           className="icon-btn claude-edits-clear"
           title="Clear this list (changes on disk stay)"

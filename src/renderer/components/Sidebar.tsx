@@ -58,6 +58,8 @@ interface Props {
   onOpenFile(projectId: string, path: string): void;
   /** Open what Claude changed in a file (from a terminal's "Claude changed" list). */
   onOpenClaudeDiff(tabId: string, path: string, label: string): void;
+  /** Review every file Claude changed in a terminal in one tab. */
+  onReviewClaudeEdits(tabId: string): void;
   /** Path of the file in the active tab (highlighted in the tree). */
   activeFilePath: string | undefined;
 }
@@ -227,7 +229,7 @@ export function Sidebar(props: Props) {
       </div>
       <ClaudeActivityLine status={claudeStatus[tab.id]} />
       <DevUrlsLine tabId={tab.id} />
-      <ClaudeEdits tabId={tab.id} root={root} onOpenDiff={props.onOpenClaudeDiff} />
+      <ClaudeEdits tabId={tab.id} root={root} onOpenDiff={props.onOpenClaudeDiff} onReview={props.onReviewClaudeEdits} />
       </Fragment>
     );
   };

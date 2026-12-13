@@ -2717,3 +2717,144 @@ body,
   font-family: Consolas, monospace;
   font-size: 11px;
 }
+
+/* "Review" in a terminal's "Claude changed N files" header (ClaudeEdits.tsx). */
+.claude-edits-review {
+  visibility: hidden;
+  padding: 0 5px;
+  color: var(--fg);
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 15px;
+  background: #2d2d2d;
+  border: 1px solid #3c3c3c;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.claude-edits-header:hover .claude-edits-review {
+  visibility: visible;
+}
+
+.claude-edits-review:hover {
+  background: #0e639c;
+  border-color: #0e639c;
+}
+
+/* Review tab: every file Claude changed in a terminal (ClaudeReview.tsx). */
+.claude-review-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.claude-review-title {
+  color: #d98a6f;
+  white-space: nowrap;
+}
+
+.claude-review-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claude-review-stats {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.claude-review-stats .add {
+  color: #73c991;
+}
+
+.claude-review-stats .del {
+  color: #e4676b;
+}
+
+.claude-review-open {
+  flex: none;
+  padding: 1px 8px;
+  color: var(--fg);
+  font: inherit;
+  font-size: 11.5px;
+  background: #2d2d2d;
+  border: 1px solid #3c3c3c;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.claude-review-open:hover {
+  background: #3a3a3a;
+}
+
+.claude-review-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+.claude-review-file {
+  flex: none;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Stays at the top while its diff scrolls by. */
+.claude-review-file-header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  background: #252526;
+  border-bottom: 1px solid #2b2b2b;
+  cursor: pointer;
+  user-select: none;
+}
+
+.claude-review-file-header:hover {
+  background: #2a2d2e;
+}
+
+.claude-review-name {
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.claude-review-dir {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.claude-review-note {
+  color: #cca700;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.claude-review-message {
+  padding: 10px 34px;
+  color: var(--muted);
+}
+
+/* Each diff takes its full height; the list scrolls instead. */
+.claude-review-editor .cm-editor {
+  height: auto !important;
+}
